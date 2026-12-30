@@ -1,0 +1,25 @@
+# dữ liệu, trọng số và sản phẩm sinh ra khi chạy (xem docs/DATA_AND_OUTPUTS.md); results/ thì đưa lên git.
+# Dấu / ở đầu: chỉ thư mục ở gốc repo (earsr/data/ là mã nguồn, không được bỏ qua).
+/data/
+/runs/
+/jobs/
+/weights/*
+!/weights/README.txt
+/deploy_jetson/onnx/
+/deploy_jetson/logs/
+/results_prelim_cpu/
+.stage1_run
+
+__pycache__/
+.pytest_cache/
+.DS_Store
+# ma trận điểm của phép đo nhận dạng: lớn, sinh lại được bằng scripts/recog_eval.py
+/results/recog/**/*.npy
+/results/recog/**/scan.csv
+/results/recog/_qual/
+# mô hình Core ML (sinh lại bằng scripts/export_coreml.py) và môi trường riêng của coremltools
+/deploy_ios/models/
+/.venv-coreml/
+
+# gói trọng số tạo bằng scripts/pack_weights.sh (lưu trữ riêng, không đưa vào git)
+/earsr_weights.tar.gz

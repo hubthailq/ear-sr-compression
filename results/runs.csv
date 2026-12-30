@@ -1,0 +1,84 @@
+run_id,status,reason,started,updated,git_commit,host,exp,fold,objective,best_val_psnr_y,best_step,iters,elapsed_s,select,stress_stable,stress_psnr_y,stress_bicubic_psnr_y,stress_gain,stress_gap_drop,stress_n_broken
+N2_span-zero_pub_rand_x4_hrall_bic_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 03:20:21,2026-10-06 15:05:13,,labai217,N2,2,l1,39.33998907650296,4000,20000,1459.7,max,,,,,,
+N2_span-zero_pub_rand_x4_hrall_generic_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 03:44:47,2026-10-06 15:05:13,,labai217,N2,2,l1,31.34935812313151,19000,20000,2113.1,max,,,,,,
+N2_span-zero_pub_rand_x4_hrall_est_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 04:20:06,2026-10-06 15:05:13,,labai217,N2,2,l1,35.53814113014067,12000,20000,1722.4,max,,,,,,
+N2_disp26-zero_pub_rand_x4_hrall_bic_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 04:48:50,2026-10-06 15:05:13,,labai217,N2,2,l1,39.21959791489162,9000,20000,1444.3,max,,,,,,
+N2_disp26-zero_pub_rand_x4_hrall_generic_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 05:12:56,2026-10-06 15:05:13,,labai217,N2,2,l1,31.01824823247517,20000,20000,2157.1,max,,,,,,
+N2_disp26-zero_pub_rand_x4_hrall_est_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 05:48:55,2026-10-06 15:05:13,,labai217,N2,2,l1,35.34447246971225,18000,20000,1946.3,max,,,,,,
+N2_span-zero_pub_rand_x4_hrall_bicjpeg75_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 06:21:23,2026-10-06 15:05:13,,labai217,N2,2,l1,35.22182500281913,6000,20000,1667.5,max,,,,,,
+N2_disp26-zero_pub_rand_x4_hrall_bicjpeg75_f2,excluded,"tinh chỉnh chỉ trên AMI, không tăng cường độ sáng: mô hình hỏng trên ảnh có vùng sáng (SPAN/bic trên EarVN: 22,08 dB, mốc công bố 36,39). Chạy lại với nhãn +xearvn. Kết quả cũ: results/n2_amionly/",2026-10-06 06:49:13,2026-10-06 15:05:13,,labai217,N2,2,l1,35.16427638671417,20000,20000,1637.6,max,,,,,,
+N2_span-zero+xearvn_pub_rand_x4_hrall_bic_f2,done,,2026-10-06 08:10:42,2026-10-06 08:34:01,,labai217,N2,2,l1,39.3131845060908,13000,20000,1396.4,max,True,34.672,31.461,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_generic_f2,done,,2026-10-06 08:34:03,2026-10-06 09:07:34,,labai217,N2,2,l1,31.286314324075466,19000,20000,2007.7,max,True,27.628,25.663,1.8,0.731,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_est_f2,done,,2026-10-06 09:07:36,2026-10-06 09:37:20,,labai217,N2,2,l1,35.605135158540925,18000,20000,1782.1,max,True,31.739,29.966,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bic_f2,done,,2026-10-06 09:37:22,2026-10-06 10:00:20,,labai217,N2,2,l1,39.16448751039302,16000,20000,1375.4,max,True,34.476,31.461,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_generic_f2,done,,2026-10-06 10:00:22,2026-10-06 10:33:37,,labai217,N2,2,l1,30.937331179096965,20000,20000,1992.2,max,True,27.274,25.663,1.8,0.735,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_est_f2,done,,2026-10-06 10:33:39,2026-10-06 11:03:12,,labai217,N2,2,l1,35.29702587327999,20000,20000,1770.7,max,True,31.43,29.966,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f2,done,,2026-10-06 11:03:14,2026-10-06 11:27:51,,labai217,N2,2,l1,35.37393700719183,20000,20000,1474.9,max,True,31.481,29.907,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f2,done,,2026-10-06 11:27:53,2026-10-06 11:52:01,,labai217,N2,2,l1,35.114291980390114,20000,20000,1445.6,max,True,31.219,29.907,1.8,0.0,0
+N2_span-zero+pa_pub_rand_x4_hrall_bic_f2,done,,2026-10-06 11:52:02,2026-10-06 12:22:26,,labai217,N2,2,l1,39.35368146457807,9000,20000,1821.5,max,True,34.707,31.461,1.8,0.0,0
+N2_disp26-zero+pa_pub_rand_x4_hrall_bic_f2,done,,2026-10-06 12:22:27,2026-10-06 12:52:35,,labai217,N2,2,l1,39.22417927162175,19000,20000,1806.0,max,True,34.537,31.461,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bic_f3,done,,2026-10-06 15:42:45,2026-10-06 16:06:22,,labai217,N2,3,l1,39.30997612824881,9000,20000,1413.8,max,True,34.554,31.473,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_generic_f3,done,,2026-10-06 16:06:24,2026-10-06 16:39:58,,labai217,N2,3,l1,31.436661948192643,19000,20000,2011.1,max,True,27.702,25.658,1.8,0.746,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_est_f3,done,,2026-10-06 16:40:00,2026-10-06 17:09:46,,labai217,N2,3,l1,35.65665110625292,17000,20000,1784.0,max,True,31.682,29.991,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bic_f3,done,,2026-10-06 17:09:48,2026-10-06 17:32:44,,labai217,N2,3,l1,39.17907827998803,20000,20000,1374.1,max,True,34.389,31.473,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_generic_f3,done,,2026-10-06 17:32:46,2026-10-06 18:06:01,,labai217,N2,3,l1,30.996384404414485,20000,20000,1992.2,max,True,27.253,25.658,1.8,0.764,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_est_f3,done,,2026-10-06 18:06:03,2026-10-06 18:35:31,,labai217,N2,3,l1,35.373591058570575,20000,20000,1765.5,max,True,31.407,29.991,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f3,done,,2026-10-06 18:35:33,2026-10-06 19:00:01,,labai217,N2,3,l1,35.436690287472025,19000,20000,1466.1,max,True,31.439,29.918,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f3,done,,2026-10-06 19:00:03,2026-10-06 19:24:07,,labai217,N2,3,l1,35.18007928828414,20000,20000,1441.4,max,True,31.197,29.918,1.8,0.0,0
+N2_span-zero+pa_pub_rand_x4_hrall_bic_f3,done,,2026-10-06 19:24:08,2026-10-06 19:54:35,,labai217,N2,3,l1,39.337867286626384,6000,20000,1823.9,max,True,34.598,31.473,1.8,0.0,0
+N2_disp26-zero+pa_pub_rand_x4_hrall_bic_f3,done,,2026-10-06 19:54:36,2026-10-06 20:24:39,,labai217,N2,3,l1,39.22261996429412,19000,20000,1800.5,max,True,34.442,31.473,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bic_f4,done,,2026-10-06 20:24:40,2026-10-06 20:48:07,,labai217,N2,4,l1,39.74371106678014,6000,20000,1403.8,max,True,34.802,31.715,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_generic_f4,done,,2026-10-06 20:48:09,2026-10-06 21:21:46,,labai217,N2,4,l1,31.33960073919266,20000,20000,2014.3,max,True,27.605,25.734,1.8,0.803,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_est_f4,done,,2026-10-06 21:21:48,2026-10-06 21:51:40,,labai217,N2,4,l1,35.900081182642616,18000,20000,1789.0,max,True,31.848,30.181,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bic_f4,done,,2026-10-06 21:51:42,2026-10-06 22:14:42,,labai217,N2,4,l1,39.61250731379543,17000,20000,1378.7,max,True,34.639,31.715,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_generic_f4,done,,2026-10-06 22:14:44,2026-10-06 22:47:56,,labai217,N2,4,l1,30.983954828114594,20000,20000,1989.6,max,True,27.193,25.734,1.8,0.847,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_est_f4,done,,2026-10-06 22:47:58,2026-10-06 23:17:18,,labai217,N2,4,l1,35.596002614152724,19000,20000,1757.7,max,True,31.561,30.181,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f4,done,,2026-10-06 23:17:20,2026-10-06 23:41:46,,labai217,N2,4,l1,35.70741348082422,20000,20000,1462.7,max,True,31.604,30.11,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f4,done,,2026-10-06 23:41:47,2026-10-07 00:05:57,,labai217,N2,4,l1,35.41258062593533,20000,20000,1447.3,max,True,31.347,30.11,1.8,0.0,0
+N2_span-zero+pa_pub_rand_x4_hrall_bic_f4,done,,2026-10-07 00:05:58,2026-10-07 00:36:16,,labai217,N2,4,l1,39.79254975654732,5000,20000,1815.4,max,True,34.854,31.715,1.8,0.0,0
+N2_disp26-zero+pa_pub_rand_x4_hrall_bic_f4,done,,2026-10-07 00:36:17,2026-10-07 01:06:22,,labai217,N2,4,l1,39.66973290462884,19000,20000,1802.6,max,True,34.708,31.715,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegmix_f2,done,,2026-10-07 03:25:00,2026-10-07 03:49:52,,labai217,N2,2,l1,36.07222039019634,20000,20000,1489.9,max,True,32.053,30.367,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegu_f2,done,,2026-10-07 03:49:57,2026-10-07 04:14:37,,labai217,N2,2,l1,35.4297975942755,20000,20000,1477.5,max,True,31.531,30.094,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegmix_f3,done,,2026-10-07 04:14:39,2026-10-07 04:39:23,,labai217,N2,3,l1,36.16291034569622,19000,20000,1481.6,max,True,32.063,30.377,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegu_f3,done,,2026-10-07 04:39:25,2026-10-07 05:04:00,,labai217,N2,3,l1,35.71300555648964,20000,20000,1472.2,max,True,31.661,30.101,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegmix_f4,done,,2026-10-07 05:04:02,2026-10-07 05:28:50,,labai217,N2,4,l1,36.524598564987215,20000,20000,1486.1,max,True,32.275,30.594,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegu_f4,done,,2026-10-07 05:28:52,2026-10-07 05:53:26,,labai217,N2,4,l1,35.95318331010286,20000,20000,1471.3,max,True,31.859,30.315,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bic_f1,done,,2026-10-07 06:56:31,2026-10-07 07:19:53,,labai217,N2,1,l1,39.1651994453005,6000,20000,1399.5,max,True,34.289,31.376,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_generic_f1,done,,2026-10-07 07:19:55,2026-10-07 07:53:26,,labai217,N2,1,l1,31.35816714530646,20000,20000,2007.9,max,True,27.56,25.663,1.8,0.819,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_est_f1,done,,2026-10-07 07:53:27,2026-10-07 08:23:08,,labai217,N2,1,l1,35.44865019034738,18000,20000,1778.1,max,True,31.445,29.928,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bic_f1,done,,2026-10-07 08:23:10,2026-10-07 08:46:08,,labai217,N2,1,l1,39.03301027648677,19000,20000,1375.9,max,True,34.129,31.376,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_generic_f1,done,,2026-10-07 08:46:10,2026-10-07 09:19:19,,labai217,N2,1,l1,30.894652870978817,20000,20000,1986.4,max,True,27.062,25.663,1.8,0.843,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_est_f1,done,,2026-10-07 09:19:21,2026-10-07 09:48:48,,labai217,N2,1,l1,35.154531446862656,20000,20000,1764.7,max,True,31.167,29.928,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f1,done,,2026-10-07 09:48:50,2026-10-07 10:13:18,,labai217,N2,1,l1,35.26589953272086,18000,20000,1465.7,max,True,31.2,29.848,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f1,done,,2026-10-07 10:13:20,2026-10-07 10:37:24,,labai217,N2,1,l1,35.003118082119926,19000,20000,1441.4,max,True,30.974,29.848,1.8,0.0,0
+N2_span-zero+pa_pub_rand_x4_hrall_bic_f1,done,,2026-10-07 10:37:25,2026-10-07 11:07:40,,labai217,N2,1,l1,39.20450403087493,5000,20000,1812.6,max,True,34.34,31.376,1.8,0.0,0
+N2_disp26-zero+pa_pub_rand_x4_hrall_bic_f1,done,,2026-10-07 11:07:42,2026-10-07 11:37:41,,labai217,N2,1,l1,39.070682311150065,20000,20000,1797.7,max,True,34.175,31.376,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bic_f5,done,,2026-10-07 11:37:43,2026-10-07 12:01:05,,labai217,N2,5,l1,38.91195487338413,8000,20000,1399.6,max,True,34.075,31.306,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_generic_f5,done,,2026-10-07 12:01:07,2026-10-07 12:34:45,,labai217,N2,5,l1,31.12465483108428,17000,20000,2014.2,max,True,27.423,25.653,1.8,0.881,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_est_f5,done,,2026-10-07 12:34:47,2026-10-07 13:04:35,,labai217,N2,5,l1,35.33633579207478,19000,20000,1786.2,max,True,31.325,29.87,1.8,0.011,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bic_f5,done,,2026-10-07 13:04:37,2026-10-07 13:27:35,,labai217,N2,5,l1,38.7839821910495,20000,20000,1375.5,max,True,33.904,31.306,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_generic_f5,done,,2026-10-07 13:27:37,2026-10-07 14:00:54,,labai217,N2,5,l1,30.691300530837353,20000,20000,1994.1,max,True,26.938,25.653,1.8,0.925,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_est_f5,done,,2026-10-07 14:00:55,2026-10-07 14:30:22,,labai217,N2,5,l1,35.08723877398624,19000,20000,1764.0,max,True,31.079,29.87,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f5,done,,2026-10-07 14:30:24,2026-10-07 14:54:54,,labai217,N2,5,l1,34.95132683169458,20000,20000,1467.3,max,True,30.902,29.791,1.8,0.0,0
+N2_disp26-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f5,done,,2026-10-07 14:54:56,2026-10-07 15:19:03,,labai217,N2,5,l1,34.91099631457694,20000,20000,1445.8,max,True,30.85,29.791,1.8,0.0,0
+N2_span-zero+pa_pub_rand_x4_hrall_bic_f5,done,,2026-10-07 15:19:05,2026-10-07 15:49:26,,labai217,N2,5,l1,38.937875566257794,5000,20000,1819.1,max,True,34.107,31.306,1.8,0.0,0
+N2_disp26-zero+pa_pub_rand_x4_hrall_bic_f5,done,,2026-10-07 15:49:28,2026-10-07 16:19:22,,labai217,N2,5,l1,38.822765090343644,19000,20000,1792.0,max,True,33.947,31.306,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegmix_f1,done,,2026-10-07 16:19:24,2026-10-07 16:44:09,,labai217,N2,1,l1,36.062049688756055,19000,20000,1482.6,max,True,31.84,30.305,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegu_f1,done,,2026-10-07 16:44:11,2026-10-07 17:08:48,,labai217,N2,1,l1,35.556153621405386,20000,20000,1474.1,max,True,31.434,30.02,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegmix_f5,done,,2026-10-07 17:08:49,2026-10-07 17:33:36,,labai217,N2,5,l1,35.79169559379922,19000,20000,1484.3,max,True,31.712,30.25,1.8,0.0,0
+N2_span-zero+xearvn_pub_rand_x4_hrall_jpegu_f5,done,,2026-10-07 17:33:38,2026-10-07 17:58:13,,labai217,N2,5,l1,35.319270325980305,20000,20000,1472.0,max,True,31.188,29.964,1.8,0.0,0
+REV_rrdb-zero+xearvn_pub_rand_x4_hrall_est_f2,done,,2026-10-08 12:03:57,2026-10-08 13:18:37,,labai217,REV,2,l1,35.85187056003464,6000,20000,4469.7,max,True,31.959,29.966,1.8,0.0,0
+REV_rrdb-zero+xearvn_pub_rand_x4_hrall_est_f3,done,,2026-10-08 13:18:39,2026-10-08 14:33:14,,labai217,REV,3,l1,35.87169129937227,5000,20000,4465.5,max,True,31.866,29.991,1.8,0.019,0
+REV_rrdb-zero+xearvn_pub_rand_x4_hrall_est_f4,done,,2026-10-08 14:33:16,2026-10-08 15:52:31,,labai217,REV,4,l1,36.165851150717735,5000,20000,4742.5,max,True,32.087,30.181,1.8,0.0,0
+REV_rrdb-zero+xearvn_pub_rand_x4_hrall_est_f1,done,,2026-10-08 16:50:13,2026-10-08 18:05:09,,labai217,REV,1,l1,35.66840418028867,5000,20000,4485.4,max,True,31.65,29.928,1.8,0.0,0
+REV_rrdb-zero+xearvn_pub_rand_x4_hrall_est_f5,done,,2026-10-08 18:05:11,2026-10-08 19:19:48,,labai217,REV,5,l1,35.56200825104697,5000,20000,4466.7,max,True,31.533,29.87,1.8,0.036,0
+N2_span-zero+xearvn+s101_pub_rand_x4_hrall_bic_f1,done,,2026-11-04 21:03:01,2026-11-04 21:26:30,,labai217,N2,1,l1,39.16573655634764,6000,20000,1406.2,max,True,34.291,31.376,1.8,0.0,0
+N2_span-zero+xearvn+s102_pub_rand_x4_hrall_bic_f1,done,,2026-11-04 21:26:32,2026-11-04 21:50:01,,labai217,N2,1,l1,39.16347138773313,6000,20000,1406.8,max,True,34.285,31.376,1.8,0.0,0
+N2_span-zero+xearvn+s101_pub_rand_x4_hrall_bicjpeg75_f1,done,,2026-11-04 21:50:03,2026-11-04 22:14:43,,labai217,N2,1,l1,35.27057677352615,20000,20000,1477.8,max,True,31.202,29.848,1.8,0.0,0
+N2_span-zero+xearvn+s102_pub_rand_x4_hrall_bicjpeg75_f1,done,,2026-11-04 22:14:45,2026-11-04 22:39:20,,labai217,N2,1,l1,35.26900445816807,18000,20000,1472.5,max,True,31.198,29.848,1.8,0.0,0
+N2_span-zero+xearvn+s101_pub_rand_x4_hrall_est_f1,done,,2026-11-04 22:39:22,2026-11-04 23:09:20,,labai217,N2,1,l1,35.45503550803574,20000,20000,1794.8,max,True,31.447,29.928,1.8,0.0,0
+N2_span-zero+xearvn+s102_pub_rand_x4_hrall_est_f1,done,,2026-11-04 23:09:22,2026-11-04 23:39:14,,labai217,N2,1,l1,35.44340873823715,20000,20000,1789.1,max,True,31.438,29.928,1.8,0.0,0
+SWIN_swinir-zero+xearvn_pub_rand_x4_hrall_est_f2,done,,2026-11-26 08:37:24,2026-11-26 09:24:56,,labai217,SWIN,2,l1,35.66738997892329,20000,20000,2840.1,max,True,31.788,29.966,1.8,0.0,0
+SWIN_swinir-zero+xearvn_pub_rand_x4_hrall_est_f3,done,,2026-11-26 09:24:58,2026-11-26 10:12:24,,labai217,SWIN,3,l1,35.71285683969778,20000,20000,2833.7,max,True,31.746,29.991,1.8,0.0,0
+SWIN_swinir-zero+xearvn_pub_rand_x4_hrall_bic_f2,done,,2026-11-26 10:12:26,2026-11-26 10:52:52,,labai217,SWIN,2,l1,39.35782128099824,19000,20000,2415.6,max,True,34.724,31.461,1.8,0.0,0
+SWIN_swinir-zero+xearvn_pub_rand_x4_hrall_bic_f3,done,,2026-11-26 10:52:54,2026-11-26 11:33:27,,labai217,SWIN,3,l1,39.34036115645334,15000,20000,2421.6,max,True,34.617,31.473,1.8,0.0,0
