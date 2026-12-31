@@ -91,7 +91,7 @@ Every training run passes a brightness stress test at the end (`earsr/eval/stres
 ## Results and weights
 
 The per-image result files (`results/`) and the trained weights are archived at:
-**https://doi.org/10.5281/zenodo.25768907**. Unpack `earsr_results.tar.gz` and `earsr_results_add1.tar.gz` at the repository
+**https://doi.org/10.5281/zenodo.25828479**. Unpack `earsr_results.tar.gz` and `earsr_results_add1.tar.gz` at the repository
 root. The weights archive was built with `scripts/pack_weights.sh`, which collects every run that has result
 files; unpacked at the repository root, `runs/<run id>/` matches the run ids in `results/`, and `MANIFEST.tsv` lists
 each file with its SHA-256. The weights archive is stored in 15 parts; join them before unpacking:
