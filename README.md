@@ -4,9 +4,9 @@ Code for the paper *Efficient Super-Resolution of Small Compressed Ear Images: C
 Training Degradation* (Thai Le Quang, Vinh Truong Hoang).
 
 The code measures where published efficient super-resolution (SR) models fall below bicubic interpolation on small
-JPEG-compressed ear images, decomposes their error into an interpolation part and a compression part, fine-tunes a
-real-time network over the JPEG range read from the target files, and evaluates identification on real small ear
-images.
+JPEG-compressed ear images and decomposes their error into an interpolation part and a compression part. It also
+fine-tunes an efficient network over the JPEG range read from the target files and evaluates identification on real
+small ear images.
 
 The per-image result files and the trained weights are archived separately (see *Results and weights* below).
 

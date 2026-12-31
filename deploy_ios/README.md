@@ -1,7 +1,6 @@
 # Đo độ trễ trên iPhone bằng Xcode
 
 Thiết bị: iPhone 12 Pro Max (chip A14), iOS 18.7.8. Máy Mac: Xcode 26.3. Ảnh vào 68×48 (cao × rộng), mỗi lần một ảnh, ×4.
-Ngưỡng real-time của bài: trung vị không quá 33 ms.
 
 17 mô hình (16 mô hình PSNR của bài và BSRGAN) được chuyển sang Core ML và so khớp với PyTorch trước khi đo.
 Tên nút trong Xcode có thể khác đôi chút giữa các phiên bản.
@@ -34,10 +33,8 @@ rsync -av --include='config.json' --include='ckpt/' --include='ckpt/best.pt' --e
 
 ## 3. Đo từng mô hình trong Xcode
 
-**Bắt buộc đo ba mô hình:** `span_ch48` và `disp26` (hai thân của bài) và `bsrgan` (mốc lớn, chậm). Sáu lần chạy, khoảng 15 phút.
-14 mô hình còn lại là tùy chọn: bài chỉ cần chứng minh mô hình của mình chạy real-time, không cần độ trễ trên điện thoại của
-cả 16 mô hình (bảng 1 của bài đã có độ trễ GPU cho cả 16). Nếu muốn thêm thì ưu tiên `edsr_baseline`, `swinir_light`,
-`rrdb_psnr`.
+Ba mô hình chính: `span_ch48` và `disp26` (hai thân của bài) và `bsrgan` (mốc lớn, chậm). Sáu lần chạy, khoảng 15 phút.
+Các mô hình còn lại là tùy chọn, nên đo trước `edsr_baseline`, `swinir_light`, `rrdb_psnr`.
 
 1. Trong Finder, mở thư mục `deploy_ios/models/`, bấm đúp `span_ch48.mlpackage`. Xcode mở mô hình.
 2. Chọn thẻ **Performance**.
@@ -67,7 +64,7 @@ span_ch48,cpu,7.42,35.1,iPhone 12 Pro Max,A14 Bionic,18.7.8,26.3,2026-10-08,
 span_ch48,all,1.95,120.4,iPhone 12 Pro Max,A14 Bionic,18.7.8,26.3,2026-10-08,toàn bộ trên Neural Engine
 ```
 
-(Hai dòng trên là ví dụ về định dạng, không phải số đo.) Sau đó commit file này.
+(Hai dòng trên là ví dụ về định dạng, không phải số đo.)
 
 ## 5. Nếu Xcode không cho đo
 
