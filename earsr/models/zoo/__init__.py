@@ -1,6 +1,6 @@
-"""Định nghĩa kiến trúc của các mô hình so sánh.
+"""Architecture definitions of the compared models.
 
-rlfn, efdn, safmnpp, smfan, swinir: chép từ mã nguồn công bố (xem đầu mỗi file
-và docs/THIRD_PARTY.md). rrdbnet, msrresnet, srvgg: viết lại theo đúng tên tham
-số của trọng số công bố.
+rlfn, efdn, safmnpp, smfan, swinir: copied from the published source code (see the top of each file
+and docs/THIRD_PARTY.md). rrdbnet, msrresnet, srvgg: rewritten with the parameter names of
+the published weights.
 """

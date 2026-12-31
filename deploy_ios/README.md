@@ -1,74 +1,77 @@
-# Đo độ trễ trên iPhone bằng Xcode
+# Measuring latency on an iPhone with Xcode
 
-Thiết bị: iPhone 12 Pro Max (chip A14), iOS 18.7.8. Máy Mac: Xcode 26.3. Ảnh vào 68×48 (cao × rộng), mỗi lần một ảnh, ×4.
+Device: iPhone 12 Pro Max (A14 chip), iOS 18.7.8. Mac: Xcode 26.3. Input 68×48 (height × width), one image at a time, ×4.
 
-17 mô hình (16 mô hình PSNR của bài và BSRGAN) được chuyển sang Core ML và so khớp với PyTorch trước khi đo.
-Tên nút trong Xcode có thể khác đôi chút giữa các phiên bản.
+17 models (the 16 PSNR models of the paper and BSRGAN) are converted to Core ML and checked against PyTorch before the
+measurement. Button names in Xcode may differ slightly between versions.
 
-## 1. Chuyển mô hình (trên macOS)
+## 1. Convert the models (on macOS)
 
 ```bash
-# một lần: môi trường riêng trên Python 3.9 của Xcode (coremltools không chạy đủ trên Python 3.14)
+# once: a separate environment on the Python 3.9 of Xcode (coremltools does not run fully on Python 3.14)
 /usr/bin/python3 -m venv .venv-coreml
 .venv-coreml/bin/python -m pip install "torch==2.7.*" coremltools numpy opencv-python-headless
-# chuyển: ghi deploy_ios/models/<tên>.mlpackage và index.json (kèm phép so với PyTorch)
+# convert: writes deploy_ios/models/<name>.mlpackage and index.json (with the comparison against PyTorch)
 .venv-coreml/bin/python scripts/export_coreml.py
 ```
 
-Mô hình của bài dùng đúng kiến trúc của `span_ch48` và `disp26`, chỉ khác giá trị trọng số, nên độ trễ như nhau. Muốn đo
-bằng chính trọng số của bài thì chép một lần chạy từ máy huấn luyện về rồi chuyển:
+The models of the paper use exactly the architectures of `span_ch48` and `disp26` and differ only in their weights, so
+their latency is the same. To measure with the weights of the paper, copy a run from the training machine and convert it:
 
 ```bash
 R=N2_span-zero+xearvn_pub_rand_x4_hrall_est_f2
 rsync -av --include='config.json' --include='ckpt/' --include='ckpt/best.pt' --exclude='*' \
-      <user>@<máy huấn luyện>:<đường dẫn>/earsr_rt/runs/$R/ runs/$R/
+      <user>@<training machine>:<path>/earsr_rt/runs/$R/ runs/$R/
 .venv-coreml/bin/python scripts/export_coreml.py --models --runs runs/$R
 ```
 
-## 2. Chuẩn bị iPhone
+## 2. Prepare the iPhone
 
-- Cắm cáp vào máy macOS, mở khóa, bấm "Trust" nếu được hỏi.
-- Bật Developer Mode: Settings → Privacy & Security → Developer Mode (máy sẽ khởi động lại).
-- Tắt Low Power Mode, sạc trên 50%, để máy nguội (không vừa chơi game hay quay phim xong).
+- Connect it to the Mac with a cable, unlock it and tap "Trust" if asked.
+- Turn on Developer Mode: Settings → Privacy & Security → Developer Mode (the phone restarts).
+- Turn off Low Power Mode, charge above 50% and let the phone cool down (not right after gaming or recording video).
 
-## 3. Đo từng mô hình trong Xcode
+## 3. Measure each model in Xcode
 
-Ba mô hình chính: `span_ch48` và `disp26` (hai thân của bài) và `bsrgan` (mốc lớn, chậm). Sáu lần chạy, khoảng 15 phút.
-Các mô hình còn lại là tùy chọn, nên đo trước `edsr_baseline`, `swinir_light`, `rrdb_psnr`.
+Three main models: `span_ch48` and `disp26` (the two backbones of the paper) and `bsrgan` (a large, slow reference).
+Six runs, about 15 minutes. The other models are optional; start with `edsr_baseline`, `swinir_light`, `rrdb_psnr`.
 
-1. Trong Finder, mở thư mục `deploy_ios/models/`, bấm đúp `span_ch48.mlpackage`. Xcode mở mô hình.
-2. Chọn thẻ **Performance**.
-3. Bấm dấu **+** (tạo báo cáo hiệu năng). Chọn thiết bị là iPhone (không chọn "My Mac"). Bấm Next.
-4. Ở **Compute Units** chọn **CPU Only**. Bấm **Run Test** và đợi tới khi xong.
-5. Ghi lại hai số: **Prediction** (trung vị, ms) và **Load** (trung vị, ms).
-6. Tạo một báo cáo nữa cho cùng mô hình, lần này Compute Units chọn **All**. Ghi lại hai số như trên, và xem báo cáo cho
-   biết các phép tính chạy trên đâu (Neural Engine, GPU hay CPU).
-7. Đợi khoảng một phút cho máy nguội, rồi sang mô hình kế tiếp.
+1. In Finder, open `deploy_ios/models/` and double-click `span_ch48.mlpackage`. Xcode opens the model.
+2. Select the **Performance** tab.
+3. Click **+** (new performance report). Choose the iPhone as the device (not "My Mac"). Click Next.
+4. Under **Compute Units** choose **CPU Only**. Click **Run Test** and wait until it finishes.
+5. Note two numbers: **Prediction** (median, ms) and **Load** (median, ms).
+6. Create a second report for the same model with Compute Units set to **All**. Note the same two numbers, and check in
+   the report where the operations run (Neural Engine, GPU or CPU).
+7. Wait about a minute for the phone to cool down, then continue with the next model.
 
-## 3b. Khử nén rồi phóng
+## 3b. Restore then upscale
 
 ```bash
 .venv-coreml/bin/python scripts/export_coreml.py --models fbcnn_span_ch48 span_ch48 --precision fp32
 ```
 
-FBCNN không chuyển đúng sang FP16, nên chuỗi này được đo ở FP32 (`fbcnn_span_ch48_fp32.mlpackage`, 276 MB); SPAN được xuất
-thêm ở FP32 (`span_ch48_fp32.mlpackage`) để so cùng độ chính xác. Đo cả hai như mục 3, CPU Only và All. Mô hình lớn: chờ
-Xcode biên dịch xong rồi mới chạy, và để máy nguội giữa hai lần đo.
+FBCNN does not convert correctly to FP16, so this chain is measured in FP32 (`fbcnn_span_ch48_fp32.mlpackage`, 276 MB);
+SPAN is also exported in FP32 (`span_ch48_fp32.mlpackage`) for a comparison at the same precision. Measure both as in
+section 3, CPU Only and All. For the large model, wait until Xcode has compiled it before running, and let the phone cool
+down between the two measurements.
 
-## 4. Ghi số vào results/latency_ios.csv
+## 4. Enter the numbers in results/latency_ios.csv
 
-File đã có sẵn các dòng; điền cột `median_ms` (và `load_ms`, `note` nếu có). Dòng nào không đo thì để trống. Ví dụ:
+The file already has the rows; fill in the `median_ms` column (and `load_ms`, `note` if any). Leave unmeasured rows
+empty. For example:
 
 ```
 span_ch48,cpu,7.42,35.1,iPhone 12 Pro Max,A14 Bionic,18.7.8,26.3,2026-10-08,
-span_ch48,all,1.95,120.4,iPhone 12 Pro Max,A14 Bionic,18.7.8,26.3,2026-10-08,toàn bộ trên Neural Engine
+span_ch48,all,1.95,120.4,iPhone 12 Pro Max,A14 Bionic,18.7.8,26.3,2026-10-08,all on the Neural Engine
 ```
 
-(Hai dòng trên là ví dụ về định dạng, không phải số đo.)
+(These two rows illustrate the format; they are not measurements.)
 
-## 5. Nếu Xcode không cho đo
+## 5. If Xcode does not run the measurement
 
-- Không thấy iPhone trong danh sách thiết bị: mở Xcode → Window → Devices and Simulators, xem máy đã "Connected" chưa.
-- Xcode đòi tài khoản: Xcode → Settings → Accounts, thêm Apple ID (miễn phí cũng được).
-- Báo cáo hiệu năng chỉ cho trung vị, không có phân vị 95. Bài báo trung vị và ghi rõ điều đó.
-- Vẫn không được: phương án dự phòng là một app đo nhỏ, hoặc đo trên Android theo `docs/ANDROID.md`.
+- The iPhone is not in the device list: open Xcode → Window → Devices and Simulators and check that it is "Connected".
+- Xcode asks for an account: Xcode → Settings → Accounts, add an Apple ID (a free one is enough).
+- The performance report gives only the median, not the 95th percentile. Report the median and say so.
+- If it still does not work, the fallback is a small benchmarking app, or a measurement on Android following
+  `docs/ANDROID.md`.

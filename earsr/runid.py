@@ -1,12 +1,12 @@
-"""Mã lần chạy. Hai cấu hình khác nhau không bao giờ cho cùng một mã.
+"""Run id. Two different configurations never give the same id.
 
     {exp}_{backbone}-{variant}_{pretrain}_{protocol}_x{scale}_hr{tier}_{degrade}_f{fold}
 
-variant : zero | replicate | reflect (kiểu đệm), có thể kèm wide | deep, ví dụ ``reflect-wide``
-pretrain: pub (trọng số công bố) | ps{N} (rút gọn, N% số bước) | pf (đủ) | none (học từ đầu)
-protocol: native (cắt từ ảnh gốc) | fixed (ảnh HR đúng cỡ) | rand (tỉ lệ ngẫu nhiên) | na (không huấn luyện)
-tier    : cạnh ngắn của ảnh đáp án khi test; ``all`` nếu một mô hình dùng cho mọi cỡ
-Seed bằng số fold.
+variant : zero | replicate | reflect (padding), optionally with wide | deep, e.g. ``reflect-wide``
+pretrain: pub (published weights) | ps{N} (shortened, N% of the steps) | pf (full) | none (from scratch)
+protocol: native (cropped from originals) | fixed (HR at the exact size) | rand (random scale) | na (not trained)
+tier    : short side of the ground truth at test time; ``all`` if one model serves every size
+The seed equals the fold number.
 """
 from __future__ import annotations
 
@@ -34,17 +34,17 @@ class RunId:
         for name in ("exp", "backbone", "variant", "degrade"):
             v = getattr(self, name)
             if not _TOKEN.match(v) or "_" in v:
-                raise ValueError(f"{name}='{v}' không hợp lệ (chỉ chữ, số, dấu chấm, cộng, gạch nối; không gạch dưới)")
+                raise ValueError(f"invalid {name}='{v}' (letters, digits, dot, plus and hyphen only; no underscore)")
         if "-" in self.backbone:
-            raise ValueError("backbone không được chứa gạch nối (gạch nối ngăn backbone với variant)")
+            raise ValueError("backbone must not contain a hyphen (the hyphen separates backbone from variant)")
         if not _PRETRAIN.match(self.pretrain):
-            raise ValueError(f"pretrain='{self.pretrain}' không hợp lệ")
+            raise ValueError(f"invalid pretrain='{self.pretrain}'")
         if self.protocol not in PROTOCOLS:
-            raise ValueError(f"protocol phải thuộc {PROTOCOLS}")
+            raise ValueError(f"protocol must be one of {PROTOCOLS}")
         if not re.match(r"^(\d+|all)$", str(self.tier)):
-            raise ValueError("tier phải là số hoặc 'all'")
+            raise ValueError("tier must be a number or 'all'")
         if not 0 <= int(self.fold) <= 5:
-            raise ValueError("fold từ 1 đến 5 (0 cho lần chạy không theo fold, ví dụ tiền huấn luyện)")
+            raise ValueError("fold from 1 to 5 (0 for runs without folds, e.g. pre-training)")
 
     def __str__(self) -> str:
         return (f"{self.exp}_{self.backbone}-{self.variant}_{self.pretrain}_{self.protocol}"
@@ -58,6 +58,6 @@ class RunId:
     def parse(s: str) -> "RunId":
         m = re.match(r"^([^_]+)_([^_]+?)-([^_]+)_([^_]+)_([^_]+)_x(\d+)_hr([^_]+)_([^_]+)_f(\d+)$", s)
         if not m:
-            raise ValueError(f"không đọc được mã lần chạy: {s}")
+            raise ValueError(f"cannot parse run id: {s}")
         e, b, v, p, pr, sc, t, d, f = m.groups()
         return RunId(e, b, v, p, pr, int(sc), t, d, int(f))

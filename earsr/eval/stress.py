@@ -1,13 +1,13 @@
-"""Phép thử "ảnh sáng": mô hình có còn chạy đúng khi ảnh sáng hơn dữ liệu huấn luyện không.
+""""Bright image" test: does the model still work when images are brighter than the training data?
 
-Lý do có phép thử này: mô hình tinh chỉnh chỉ trên AMI đạt PSNR validation bình thường
-(39,3 dB) nhưng cho đầu ra hỏng hẳn trên ảnh có vùng sáng của EarVN1.0 (SPAN: 15,9 dB, mốc công bố 35,4 dB).
-AMI không có ảnh nào như vậy, nên validation thường không thấy được. Phép thử nhân độ sáng của chính ảnh
-validation lên rồi chấm lại, và so khoảng cách tới nội suy bicubic ở từng hệ số với khoảng cách ở ảnh gốc.
-Mô hình ổn định giữ được khoảng cách đó; mô hình hỏng thì tụt hàng chục dB. So với chính nó ở ảnh gốc (chứ
-không đòi hơn bicubic) vì với ảnh vào có nén, mô hình chưa tinh chỉnh vốn kém bicubic mà không hề mất ổn định.
+Why this test exists: a model fine-tuned on AMI alone had a normal validation PSNR
+(39.3 dB) but failed completely on EarVN1.0 images with bright regions (SPAN: 15.9 dB, published baseline 35.4 dB).
+AMI has no such image, so ordinary validation cannot see this. The test multiplies the brightness of the
+validation images, scores again, and compares the gap to bicubic at each gain with the gap on the original images.
+A stable model keeps that gap; a broken one drops by tens of dB. The comparison is with itself on the original images
+(not a requirement to beat bicubic), because on compressed inputs a model that was not fine-tuned is below bicubic without being unstable.
 
-Phép thử không dùng để chọn checkpoint (việc đó vẫn theo PSNR validation); nó chỉ báo động.
+The test is not used to select the checkpoint (that still follows validation PSNR); it only raises an alarm.
 """
 from __future__ import annotations
 
@@ -17,23 +17,23 @@ from ..data.resize import imresize
 from ..degrade.pipelines import DegradeParams, degrade
 from .metrics import crop_border, psnr, rgb_to_y
 
-GAINS = (1.0, 1.4, 1.8)     # hệ số đầu là mốc so sánh (ảnh gốc)
-MAX_GAP_DROP_DB = 1.5       # khoảng cách tới bicubic được tụt tối đa ngần này so với ở ảnh gốc
+GAINS = (1.0, 1.4, 1.8)     # the first gain is the reference (original images)
+MAX_GAP_DROP_DB = 1.5       # the gap to bicubic may drop at most this much from its value on the original images
 
 
 def brighten(img: np.ndarray, gain: float) -> np.ndarray:
-    """Nhân độ sáng rồi cắt về 255 (vùng cháy sáng), như ảnh chụp thừa sáng."""
+    """Multiply the brightness and clip at 255 (burnt-out regions), like an over-exposed photo."""
     return np.clip(np.round(img.astype(np.float64) * gain), 0, 255).astype(np.uint8)
 
 
 def brightness_stress(predict, hrs: list, scale: int, kind: str = "bic", params: DegradeParams | None = None,
                       gains: tuple[float, ...] = GAINS, max_gap_drop_db: float = MAX_GAP_DROP_DB) -> dict:
-    """Chấm ``predict`` (hàm lr uint8 -> sr uint8) trên các ảnh đáp án ``hrs`` đã nhân độ sáng.
+    """Score ``predict`` (function lr uint8 -> sr uint8) on the ground-truth images ``hrs`` after scaling brightness.
 
-    Ảnh vào được sinh lại từ ảnh đáp án đã đổi, bằng đúng kiểu suy giảm ``kind`` của lần chạy.
-    Trả về PSNR-Y trung bình của mô hình và của bicubic ở từng hệ số, số ảnh mô hình kém bicubic
-    quá 10 dB (``n_broken``), mức tụt lớn nhất của khoảng cách tới bicubic so với ở hệ số đầu
-    (``gap_drop``), và ``stable``: không ảnh nào hỏng và mức tụt đó không quá ``max_gap_drop_db``.
+    Inputs are regenerated from the changed ground truth with the degradation type ``kind`` of the run.
+    Returns the mean PSNR-Y of the model and of bicubic at each gain, the number of images where the model is more than
+    10 dB below bicubic (``n_broken``), the largest drop of the gap to bicubic relative to the first gain
+    (``gap_drop``), and ``stable``: no broken image and that drop within ``max_gap_drop_db``.
     """
     f = lambda sr, hr: psnr(crop_border(rgb_to_y(sr), scale), crop_border(rgb_to_y(hr), scale))
     out: dict = {"gains": list(gains), "model": [], "bicubic": [], "n_broken": [], "n": len(hrs)}
@@ -55,7 +55,7 @@ def brightness_stress(predict, hrs: list, scale: int, kind: str = "bic", params:
 
 
 def describe(res: dict) -> str:
-    parts = [f"×{g:g}: {m:.2f} dB (bicubic {b:.2f}, hỏng {k}/{res['n']})"
+    parts = [f"×{g:g}: {m:.2f} dB (bicubic {b:.2f}, broken {k}/{res['n']})"
              for g, m, b, k in zip(res["gains"], res["model"], res["bicubic"], res["n_broken"])]
-    return (("ỔN ĐỊNH" if res["stable"] else "KHÔNG ỔN ĐỊNH") + f" trên ảnh sáng (khoảng cách tới bicubic tụt nhiều nhất "
+    return (("STABLE" if res["stable"] else "UNSTABLE") + f" on bright images (largest drop of the gap to bicubic "
             f"{res['gap_drop']:.2f} dB). " + "; ".join(parts))

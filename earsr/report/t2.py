@@ -1,5 +1,5 @@
-"""Tổng hợp T2 từ các file số đo theo từng ảnh: bảng chất lượng, phần hơn so với
-bicubic, so thứ hạng giữa hai kiểu suy giảm, mức chênh nhỏ nhất phát hiện được."""
+"""Summarise T2 from the per-image metric files: quality table, gain over
+bicubic, ranking comparison between two degradation types, minimum detectable difference."""
 from __future__ import annotations
 
 import re
@@ -23,12 +23,12 @@ def load_dir(d: str | Path) -> pd.DataFrame:
             continue
         frames.append(pd.read_csv(f, dtype={"subject": str}))
     if not frames:
-        raise FileNotFoundError(f"không có file kết quả trong {d}")
+        raise FileNotFoundError(f"no result files in {d}")
     return pd.concat(frames, ignore_index=True)
 
 
 def quality_table(df: pd.DataFrame, meta: dict | None = None, n_boot: int = 2000) -> pd.DataFrame:
-    """Một dòng cho mỗi (tier, scale, degrade, model)."""
+    """One row per (tier, scale, degrade, model)."""
     rows = []
     for (tier, scale, kind), g in df.groupby(["tier", "scale", "degrade"]):
         base = g[g.model == "bicubic"].sort_values("key")
@@ -42,7 +42,7 @@ def quality_table(df: pd.DataFrame, meta: dict | None = None, n_boot: int = 2000
                         "fsim", "vif", "pieapp", "ridge_f1", "lm_dev"):
                 if col in gm and gm[col].notna().any():
                     v = gm[col]
-                    if col == "lr_psnr_y":  # file chưa chặn trên: vô cực nghĩa là trùng khít
+                    if col == "lr_psnr_y":  # uncapped file: infinity means identical
                         v = v.replace(float("inf"), LR_PSNR_CAP)
                     row[col] = v.replace([float("inf"), float("-inf")], float("nan")).mean()
             if len(base) == len(gm) and (base.key.values == gm.key.values).all() and model != "bicubic":
@@ -66,7 +66,7 @@ def pivot(df: pd.DataFrame, tier: int, scale: int, kind: str, metric: str = "psn
 
 def rank_agreement(df: pd.DataFrame, tier: int, scale: int, kind_a: str, kind_b: str, models: list[str],
                    metric: str = "psnr_y", n_boot: int = 1000) -> dict:
-    """τ-b có hòa giữa hai kiểu suy giảm, các cặp đổi chiều có ý nghĩa, và khoảng tin cậy của τ."""
+    """τ-b with ties between two degradation types, the significantly swapped pairs, and the confidence interval of τ."""
     ta, sa = pivot(df, tier, scale, kind_a, metric, models)
     tb, sb = pivot(df, tier, scale, kind_b, metric, models)
     cols = [m for m in models if m in ta.columns and m in tb.columns]
@@ -78,14 +78,14 @@ def rank_agreement(df: pd.DataFrame, tier: int, scale: int, kind_a: str, kind_b:
     r.update(tau_mean_rank=ci["tau"], tau_lo=ci["lo"], tau_hi=ci["hi"], models=cols,
              order_a=list(ta.mean().sort_values(ascending=False).index),
              order_b=list(tb.mean().sort_values(ascending=False).index))
-    # quy tắc quyết định đặt trước (T2)
+    # decision rule fixed in advance (T2)
     r["flipped"] = bool(r["discordant"] >= 1 or (r["tau_b"] < 0.7 and r["tau_hi"] < 0.9))
     return r
 
 
 def mde_table(df: pd.DataFrame, tier: int, scale: int, kind: str, pair: tuple[str, str],
               metrics=("psnr_y", "ssim_y"), n_list=(60, 100)) -> pd.DataFrame:
-    """MDE cho một cặp mô hình đại diện, với 60 người (fold 2, 3, 4) và 100 người."""
+    """MDE for a representative pair of models, with 60 subjects (folds 2, 3, 4) and 100 subjects."""
     rows = []
     for metric in metrics:
         tab, subj = pivot(df, tier, scale, kind, metric, list(pair))

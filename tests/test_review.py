@@ -1,4 +1,4 @@
-"""Các mốc bổ sung: khử nén rồi phóng, RRDB học có nén, RRDB tinh chỉnh (scripts/run_review.sh)."""
+"""Additional baselines: restore then upscale, RRDB trained with compression, fine-tuned RRDB (scripts/run_review.sh)."""
 import subprocess
 import sys
 from pathlib import Path
@@ -18,11 +18,11 @@ ROOT = Path(__file__).resolve().parents[1]
 def test_chains_point_to_known_models():
     for name, (pre, post) in CHAINS.items():
         assert pre in RESTORERS and (post == "bicubic" or SPECS[post].scale == 4), name
-        assert name not in SPECS            # tên chuỗi không được trùng tên một mạng phóng ảnh
+        assert name not in SPECS            # a chain name must not equal the name of an upscaling network
 
 
 def test_new_published_models_are_outside_the_sixteen():
-    # bsrnet và realesrnet học có nén: không được lọt vào nhóm mô hình học bằng bicubic mà summarize_t2.py gộp (light, mid)
+    # bsrnet and realesrnet are trained with compression: they must not enter the groups of bicubic-trained models that summarize_t2.py pools (light, mid)
     for n in ("bsrnet", "realesrnet"):
         assert SPECS[n].group == "upper" and SPECS[n].objective == "psnr" and SPECS[n].scale == 4
 
@@ -68,7 +68,7 @@ def test_rrdb_job_list_keeps_held_out_folds_closed(tmp_path):
 def test_deblock_then_upscale_end_to_end(tmp_path, weights_dir, monkeypatch):
     need = [RESTORERS["fbcnn"].weights, SPECS["span_ch48"].weights]
     if not all((weights_dir / w).is_file() for w in need):
-        pytest.skip("thiếu trọng số")
+        pytest.skip("weights missing")
     monkeypatch.setenv("EARSR_WEIGHTS", str(weights_dir))
     raw = tmp_path / "raw"
     raw.mkdir()
@@ -90,4 +90,4 @@ def test_deblock_then_upscale_end_to_end(tmp_path, weights_dir, monkeypatch):
     assert (res / "rev" / "fbcnn_span_ch48__hr96_x4_bicjpeg75.csv").is_file()
     summarize_review.main(["--results", str(res)])
     text = (res / "rev_summary" / "summary.md").read_text()
-    assert "fbcnn_span_ch48 (published)" in text and "so với bicubic" in text
+    assert "fbcnn_span_ch48 (published)" in text and "vs bicubic" in text

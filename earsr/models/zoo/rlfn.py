@@ -1,6 +1,6 @@
-# Nguồn: https://github.com/Amazingren/NTIRE2024_ESR (models/team00_RLFN.py), RLFN của ByteDance
-# Giấy phép gốc: MIT. File được chép nguyên văn, chỉ bỏ đoạn chạy thử ở cuối file
-# (và các dòng import ngoài nếu có ghi chú bên dưới).
+# Source: https://github.com/Amazingren/NTIRE2024_ESR (models/team00_RLFN.py), RLFN by ByteDance
+# Original licence: MIT. The file is copied verbatim, with only the test snippet at the end removed
+# (and external imports, where noted below).
 
 # -*- coding: utf-8 -*-
 # Copyright 2022 ByteDance

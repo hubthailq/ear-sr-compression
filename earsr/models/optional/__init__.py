@@ -1,3 +1,3 @@
-"""Thành phần tùy chọn (N1, N3). Nhánh chính của mô hình chạy được mà không cần
-thư mục này. Hiện chỉ có định nghĩa mô-đun và kiểm thử; vòng huấn luyện hai
-giai đoạn cho N3 và loss cho N1 không thuộc bài này."""
+"""Optional components (N1, N3). The main branch of the model runs without this
+folder. It currently holds module definitions and tests only; the two-stage
+training loop for N3 and the loss for N1 are not part of this work."""

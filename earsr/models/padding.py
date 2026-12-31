@@ -1,14 +1,14 @@
-"""Đổi kiểu đệm viền của một mạng bất kỳ (N5b), không phụ thuộc kiến trúc.
+"""Change the border padding of any network (N5b), independently of its architecture.
 
-Mọi ``nn.Conv2d`` có nhân lớn hơn 1×1 và có đệm được chuyển sang kiểu đệm mới.
-Kiểu đệm không có tham số học, nên trọng số đã có vẫn nạp được; mạng chỉ cho
-kết quả khác ở vùng sát mép. Dùng cho các thân ở dạng đã gộp nhánh (mọi mô hình
-NTIRE trong kho). Thân SPAN cấu hình được của project tự lo kiểu đệm ở cả nhánh
-huấn luyện (``span.py``), không qua hàm này.
+Every ``nn.Conv2d`` with a kernel larger than 1×1 and with padding is switched to the new padding mode.
+Padding modes have no learnable parameters, so existing weights still load; the network only gives
+different results near the borders. Used for backbones in merged form (every NTIRE model
+in the registry). The configurable SPAN backbone of the project handles padding itself in the
+training branch too (``span.py``) and does not use this function.
 
-Giới hạn: phép đệm viết tay bằng ``F.pad`` hoặc ``F.conv2d`` bên trong ``forward``
-không bị đổi. ``count_padded_convs`` cho biết đã đổi bao nhiêu lớp; kiểm thử so
-đầu ra ở lòng ảnh để chắc không lớp nào bị sót hoặc đổi sai.
+Limitation: padding written by hand with ``F.pad`` or ``F.conv2d`` inside ``forward``
+is not changed. ``count_padded_convs`` tells how many layers were changed; a test compares
+outputs in the image interior to make sure no layer was missed or changed wrongly.
 """
 from __future__ import annotations
 
@@ -29,14 +29,14 @@ def count_padded_convs(model: nn.Module) -> int:
 
 
 def set_padding_mode(model: nn.Module, mode: str) -> int:
-    """Đặt kiểu đệm cho mọi tích chập có đệm. Trả về số lớp đã đổi."""
+    """Set the padding mode of every padded convolution. Returns the number of layers changed."""
     mode = ALIAS.get(mode, mode)
     if mode not in MODES:
-        raise ValueError(f"kiểu đệm phải thuộc {MODES}")
+        raise ValueError(f"padding mode must be one of {MODES}")
     n = 0
     for m in _targets(model):
         m.padding_mode = mode
-        # nn.Conv2d dùng thuộc tính này khi padding_mode khác 'zeros'
+        # nn.Conv2d uses this attribute when padding_mode is not 'zeros'
         m._reversed_padding_repeated_twice = tuple(x for p in reversed(m.padding) for x in (p, p))
         n += 1
     return n

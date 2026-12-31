@@ -1,18 +1,18 @@
-"""Đường CMC và TAR@FAR từ ma trận điểm đã lưu của recog_eval.py.
+"""CMC and TAR@FAR curves from the score matrices stored by recog_eval.py.
 
-Mỗi thư mục kết quả của recog_eval.py có ``meta.json`` (danh sách người đăng ký, theo thứ tự cột), ``probes.csv`` (người
-của từng ảnh dò, theo thứ tự hàng) và một file ``<tên>.npy`` cho mỗi cách phóng: ma trận điểm cosine ảnh dò × người
-đăng ký. Không chạy lại mạng nào.
+Each result folder of recog_eval.py holds ``meta.json`` (enrolled subjects, in column order), ``probes.csv`` (the subject
+of each probe, in row order) and one ``<name>.npy`` per upscaling method: the cosine score matrix probes × enrolled
+subjects. No network is run again.
 
-- CMC: tỉ lệ ảnh dò có người đúng nằm trong k hạng đầu, k = 1..K.
-- TAR@FAR: coi mỗi cặp (ảnh dò, người đăng ký) là một phép xác minh; cặp đúng người là genuine, các cặp còn lại là
-  impostor. Ngưỡng đặt sao cho tỉ lệ impostor vượt ngưỡng bằng FAR; TAR là tỉ lệ genuine vượt ngưỡng đó.
-Với cách phóng có nhiều mô hình fold (nhiều file .npy), mỗi số được tính cho từng file rồi lấy trung bình, giống cách bài
-gộp các mô hình fold. Khoảng tin cậy bootstrap theo người cho hiệu số với một cách phóng gốc (mặc định bicubic).
+- CMC: fraction of probes whose true subject is within the first k ranks, k = 1..K.
+- TAR@FAR: every (probe, enrolled subject) pair is one verification; pairs of the same subject are genuine, the others
+  impostor. The threshold is set so that the fraction of impostors above it equals FAR; TAR is the fraction of genuine pairs above it.
+For a method with several fold models (several .npy files), each number is computed per file and then averaged, as the paper
+pools the fold models. Subject bootstrap confidence intervals are given for the difference from a base method (bicubic by default).
 
-Dùng:
+Usage:
   python scripts/recog_curves.py --dir results/recog_up/earvn_{m} ... --out results/recog_curves/earvn
-  (mỗi --spec có dạng tên=thư_mục[:mẫu_file], mẫu mặc định là tất cả *.npy trừ ref_large và direct)
+  (each --spec has the form name=folder[:file_pattern]; the default pattern is all *.npy except ref_large and direct)
 """
 from __future__ import annotations
 
@@ -34,18 +34,18 @@ def load(dir_: Path, pattern: str | None):
     files = sorted(dir_.glob(pattern or "*.npy"))
     files = [f for f in files if f.stem not in ("ref_large", "direct")]
     if not files:
-        raise SystemExit(f"không có file .npy trong {dir_} khớp {pattern}")
+        raise SystemExit(f"no .npy file in {dir_} matches {pattern}")
     col = {s: i for i, s in enumerate(subj)}
     true_idx = np.array([col[s] for s in probe_subj])
     mats = [np.load(f).astype(np.float64) for f in files]
     for m in mats:
         if m.shape != (len(probe_subj), len(subj)):
-            raise SystemExit(f"kích thước ma trận điểm sai trong {dir_}: {m.shape}")
+            raise SystemExit(f"wrong score matrix size in {dir_}: {m.shape}")
     return mats, true_idx, probe_subj
 
 
 def per_probe(mats, true_idx, kmax):
-    """Trả về (hits[k, probe]: trung bình qua fold của 1{hạng <= k}, genuine, impostor theo từng fold)."""
+    """Returns (hits[k, probe]: mean over folds of 1{rank <= k}, genuine, impostor per fold)."""
     hits = np.zeros((kmax, len(true_idx)))
     gen, imp = [], []
     rows = np.arange(len(true_idx))
@@ -71,8 +71,8 @@ def tar_at_far(gen, imp, far):
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--spec", nargs="+", required=True, help="tên=thư_mục[:mẫu_file]")
-    ap.add_argument("--base", default="bicubic", help="cách phóng gốc để tính hiệu số")
+    ap.add_argument("--spec", nargs="+", required=True, help="name=folder[:file_pattern]")
+    ap.add_argument("--base", default="bicubic", help="base method for the differences")
     ap.add_argument("--kmax", type=int, default=10)
     ap.add_argument("--n-boot", type=int, default=1000)
     ap.add_argument("--out", required=True)
@@ -87,7 +87,7 @@ def main(argv=None) -> None:
     subj0 = next(iter(data.values()))[2]
     for name, (_, _, ps) in data.items():
         if not np.array_equal(ps, subj0):
-            raise SystemExit(f"ảnh dò của {name} không khớp thứ tự với các cách phóng khác")
+            raise SystemExit(f"the probes of {name} are not in the same order as those of the other methods")
     res = {n: per_probe(m, t, a.kmax) for n, (m, t, _) in data.items()}
     rng = np.random.default_rng(0)
     us = np.unique(subj0)
@@ -97,7 +97,7 @@ def main(argv=None) -> None:
         r = {"method": n, **{f"cmc{k}": round(100 * float(hits[k - 1].mean()), 2) for k in range(1, a.kmax + 1)}}
         for far in FARS:
             r[f"tar@far{far:g}"] = round(100 * tar_at_far(gen, imp, far), 2)
-        if a.base in res and n != a.base:   # hiệu số CMC hạng 1 và 5 với cách phóng gốc, bootstrap theo người
+        if a.base in res and n != a.base:   # CMC difference at ranks 1 and 5 from the base method, bootstrap over subjects
             hb = res[a.base][0]
             for k in (1, 5):
                 d = 100 * (hits[k - 1] - hb[k - 1])
@@ -113,7 +113,7 @@ def main(argv=None) -> None:
     for r in rows:
         print(r["method"], "CMC1", r["cmc1"], "CMC5", r["cmc5"], "TAR@FAR1%", r["tar@far0.01"],
               "TAR@FAR0.1%", r["tar@far0.001"])
-    print("đã ghi", out / "curves.csv")
+    print("written", out / "curves.csv")
 
 
 if __name__ == "__main__":

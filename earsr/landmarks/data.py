@@ -1,13 +1,13 @@
-"""Dữ liệu huấn luyện bộ dò điểm mốc.
+"""Training data for the landmark detector.
 
-Mỗi mẫu: cắt một khung quanh tai từ ảnh gốc (hộp bao điểm mốc, nới ngẫu nhiên,
-ép về tỉ lệ khung của ảnh vào), xoay nhẹ, lật ngang, đổi sáng, làm mờ ngẫu
-nhiên; rồi đưa về cỡ ``input_hw``. Khung nới ngẫu nhiên để bộ dò chịu được các
-kiểu khung khác nhau (AMI: tai chiếm gần hết ảnh; ảnh ngoài thực tế: lỏng hơn).
+Each sample: crop a frame around the ear from the original image (landmark bounding box, randomly
+enlarged, forced to the aspect ratio of the input), with slight rotation, horizontal flip, brightness change and random
+blur; then bring it to ``input_hw``. The frame is enlarged at random so that the detector tolerates
+different framings (AMI: the ear fills most of the image; in-the-wild images: looser).
 
-Phép cắt, xoay, co dùng một ``cv2.warpAffine`` (nội suy song tuyến tính). Đây là
-ngoại lệ có chủ ý của quy tắc "một hàm thu phóng": nó chỉ dùng cho ảnh huấn
-luyện bộ dò, không bao giờ cho ảnh đáp án hay ảnh LR của benchmark.
+Cropping, rotation and scaling use one ``cv2.warpAffine`` (bilinear). This is a deliberate
+exception to the "single resizing function" rule: it is used only for detector training
+images, never for benchmark ground truth or LR images.
 """
 from __future__ import annotations
 
@@ -23,11 +23,11 @@ from ..io import imread_rgb
 
 def crop_matrix(pts: np.ndarray, input_hw: tuple[int, int], margin: tuple[float, float, float, float],
                 angle_deg: float = 0.0, flip: bool = False) -> np.ndarray:
-    """Ma trận affine 2×3 đưa ảnh gốc về ảnh vào ``input_hw``.
+    """2×3 affine matrix mapping the original image to the ``input_hw`` input.
 
-    ``margin`` = (trái, trên, phải, dưới): phần nới thêm quanh hộp bao điểm mốc,
-    tính theo tỉ lệ của bề rộng và bề cao hộp. Hộp sau khi nới được mở tiếp cho
-    đúng tỉ lệ khung của ảnh vào (không làm méo tai).
+    ``margin`` = (left, top, right, bottom): enlargement around the landmark bounding box,
+    as fractions of the box width and height. The enlarged box is then widened to
+    the aspect ratio of the input (so the ear is not distorted).
     """
     h_in, w_in = input_hw
     x0, y0 = pts.min(0)
@@ -44,7 +44,7 @@ def crop_matrix(pts: np.ndarray, input_hw: tuple[int, int], margin: tuple[float,
     a = np.deg2rad(angle_deg)
     c, sn = np.cos(a) * s, np.sin(a) * s
     m = np.array([[c, -sn, 0.0], [sn, c, 0.0]], dtype=np.float64)
-    # tâm hộp về tâm ảnh vào (quy ước tâm điểm ảnh)
+    # box centre to input centre (pixel-centre convention)
     m[:, 2] = np.array([(w_in - 1) / 2, (h_in - 1) / 2]) - m[:, :2] @ np.array([cx, cy])
     if flip:
         m = np.array([[-1.0, 0.0, w_in - 1.0], [0.0, 1.0, 0.0]]) @ np.vstack([m, [0, 0, 1]])
@@ -56,12 +56,12 @@ def apply_matrix(pts: np.ndarray, m: np.ndarray) -> np.ndarray:
 
 
 class LandmarkDataset(Dataset):
-    """items: danh sách (đường dẫn ảnh, mảng điểm mốc (K, 2) theo toạ độ ảnh gốc)."""
+    """items: list of (image path, (K, 2) landmark array in original image coordinates)."""
 
     def __init__(self, items: list, input_hw: tuple[int, int] = (136, 96), train: bool = True, seed: int = 0,
                  margin_range: tuple[float, float] = (0.02, 0.35), max_angle: float = 20.0):
         if not items:
-            raise ValueError("không có ảnh nào")
+            raise ValueError("no images")
         self.items = [(Path(p), np.asarray(q, np.float32)) for p, q in items]
         self.input_hw, self.train, self.seed = tuple(input_hw), train, seed
         self.margin_range, self.max_angle = margin_range, max_angle
@@ -97,9 +97,9 @@ class LandmarkDataset(Dataset):
 
 
 def split_items(items: list, part: str = "all", val_frac: float = 0.1) -> tuple[list, list]:
-    """Chia theo tên file, tất định. ``part``: 'a' và 'b' là hai nửa không giao
-    nhau (cho hai bộ dò khác cách chia dữ liệu); 'all' dùng cả bộ. Trong phần
-    được chọn, ``val_frac`` cuối theo thứ tự băm làm validation."""
+    """Split by file name, deterministically. ``part``: 'a' and 'b' are two disjoint halves
+    (for two detectors with different data splits); 'all' uses the whole set. Within the chosen
+    part, the last ``val_frac`` in hash order is used for validation."""
     import hashlib
 
     key = lambda it: hashlib.sha1(Path(it[0]).name.encode()).hexdigest()
@@ -109,6 +109,6 @@ def split_items(items: list, part: str = "all", val_frac: float = 0.1) -> tuple[
     elif part == "b":
         items = items[1::2]
     elif part != "all":
-        raise ValueError("part phải là a, b hoặc all")
+        raise ValueError("part must be a, b or all")
     n_val = max(1, int(round(len(items) * val_frac)))
     return items[:-n_val], items[-n_val:]

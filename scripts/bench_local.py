@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Đo độ trễ trên máy đang chạy (CPU hoặc GPU của PyTorch), theo giao thức mục 1.5.
+"""Measure latency on the current machine (PyTorch CPU or GPU).
 
-Dùng để so tương đối và để ghép biến thể theo độ trễ. KHÔNG thay cho số đo
-trên thiết bị (deploy_jetson/).
+For relative comparison and for matching variants by latency. NOT a substitute for numbers
+measured on the device (deploy_jetson/).
 
   python scripts/bench_local.py --out results/latency_local.csv
 """
@@ -35,26 +35,26 @@ def main() -> None:
     ap.add_argument("--warmup", type=int, default=50)
     ap.add_argument("--runs", type=int, default=500)
     ap.add_argument("--threads", type=int, default=0)
-    ap.add_argument("--half", action="store_true", help="FP16 (chỉ có nghĩa trên GPU)")
+    ap.add_argument("--half", action="store_true", help="FP16 (meaningful on GPU only)")
     ap.add_argument("--groups", nargs="*", default=None)
     ap.add_argument("--models", nargs="*", default=None,
-                    help="chỉ đo các mô hình này: tên trong kho hoặc tên chuỗi khử nén rồi phóng (fbcnn_bicubic, "
-                         "fbcnn_span_ch48). Khi có tham số này thì không đo các biến thể SPAN")
-    ap.add_argument("--oom-retries", type=int, default=3, help="số lần đo lại một mô hình khi GPU hết bộ nhớ")
-    ap.add_argument("--oom-wait", type=float, default=30.0, help="số giây chờ trước mỗi lần đo lại")
+                    help="measure only these models: registry names or restore-then-upscale chain names (fbcnn_bicubic, "
+                         "fbcnn_span_ch48). With this argument the SPAN variants are not measured")
+    ap.add_argument("--oom-retries", type=int, default=3, help="number of retries for a model when the GPU is out of memory")
+    ap.add_argument("--oom-wait", type=float, default=30.0, help="seconds to wait before each retry")
     a = ap.parse_args()
     if a.threads:
         torch.set_num_threads(a.threads)
-    print(describe_device(a.device, on_oom="hết bộ nhớ thì chờ rồi đo lại, không đo thay trên CPU"), flush=True)
+    print(describe_device(a.device, on_oom="if it runs out of memory, wait and measure again; never measure on the CPU instead"), flush=True)
     host = f"{platform.processor() or platform.machine()} | torch {torch.__version__} | threads {torch.get_num_threads()}"
     if a.device.startswith("cuda"):
-        # độ trễ đo theo mặc định của PyTorch (TF32 nếu GPU có), khác với các phép chấm chất lượng (FP32 đầy đủ)
+        # latency uses PyTorch defaults (TF32 if the GPU has it), unlike quality scoring (full FP32)
         host += f" | {torch.cuda.get_device_name(0)} | cudnn.allow_tf32={torch.backends.cudnn.allow_tf32}"
     rows = []
 
     def add(name, kind, model, scale, extra=None):
-        # Độ trễ không được đo trên CPU thay cho GPU (hai số không so được). GPU hết bộ nhớ thì chờ rồi
-        # thử lại; vẫn không được thì ghi một dòng lỗi và đi tiếp, không làm chết cả lượt đo.
+        # Latency is never measured on the CPU in place of the GPU (the numbers are not comparable). If the GPU is out of memory, wait and
+        # retry; if it still fails, record an error row and continue without killing the whole run.
         r = None
         for attempt in range(1, a.oom_retries + 2):
             oom = False
@@ -69,15 +69,15 @@ def main() -> None:
             model.cpu()
             free_gpu_cache()
             if attempt <= a.oom_retries:
-                print(f"[thiết bị] {name}: {a.device} hết bộ nhớ, chờ {a.oom_wait:.0f} giây rồi đo lại "
-                      f"(lần {attempt}/{a.oom_retries})", flush=True)
+                print(f"[device] {name}: {a.device} is out of memory, waiting {a.oom_wait:.0f} seconds before retrying "
+                      f"(attempt {attempt}/{a.oom_retries})", flush=True)
                 time.sleep(a.oom_wait)
         if r is None:
-            r = {"error": f"{a.device} hết bộ nhớ sau {a.oom_retries + 1} lần thử; chưa đo", "device": a.device}
+            r = {"error": f"{a.device} still out of memory after {a.oom_retries + 1} attempts; not measured", "device": a.device}
         r.update(name=name, kind=kind, scale=scale, host=host, **(extra or {}))
         rows.append(r)
         if "error" in r:
-            print(f"{name:24s} CHƯA ĐO: {r['error']}", flush=True)
+            print(f"{name:24s} NOT MEASURED: {r['error']}", flush=True)
         else:
             print(f"{name:24s} median {r['median_ms']:8.2f} ms   p95 {r['p95_ms']:8.2f} ms", flush=True)
 
@@ -103,7 +103,7 @@ def main() -> None:
         w = csv.DictWriter(f, fieldnames=keys)
         w.writeheader()
         w.writerows(rows)
-    print("đã ghi", a.out)
+    print("written", a.out)
 
 
 if __name__ == "__main__":

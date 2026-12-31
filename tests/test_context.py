@@ -9,7 +9,7 @@ from earsr.models.span import SPAN
 
 def _model():
     torch.manual_seed(0)
-    m = SPAN(feature_channels=8, n_blocks=2, deploy=True).eval()  # vùng nhìn 9 px
+    m = SPAN(feature_channels=8, n_blocks=2, deploy=True).eval()  # receptive field 9 px
     with torch.no_grad():
         for p in m.parameters():
             p.copy_(torch.randn_like(p) * 0.1)
@@ -34,12 +34,12 @@ def test_frame_geometry():
     frame, c = make_context_frame(rng.integers(0, 256, (702, 492, 3), dtype=np.uint8), cfg)
     assert frame.shape == (396, 336, 3) and c.win_hw == (51, 36)
     frame, c = make_context_frame(rng.integers(0, 256, (492, 702, 3), dtype=np.uint8), cfg)
-    assert frame.shape == (336, 396, 3) and c.win_hw == (36, 51)  # ảnh ngang: cửa sổ xoay ngang
+    assert frame.shape == (336, 396, 3) and c.win_hw == (36, 51)  # landscape image: the window is rotated
 
 
 def test_context_test_measures_what_it_claims():
-    """m = 0 phải trùng với chạy thẳng trên cửa sổ; ngữ cảnh rộng hơn vùng nhìn
-    phải trùng với phần tương ứng khi chạy cả khung."""
+    """m = 0 must equal running directly on the window; context wider than the receptive field
+    must equal the corresponding part of running on the whole frame."""
     m = _model()
     predict = _predict(m)
     cfg = ContextConfig(win_hw=(28, 24), margins=(0, 4, 12), prepad=(("replicate", 12),), scale=4)
@@ -59,8 +59,8 @@ def test_context_test_measures_what_it_claims():
     direct = predict(np.ascontiguousarray(lr_full[12:40, 12:36]))
     assert abs(rows["m0"]["mse_y"] - mse(direct)) < 1e-9
     whole = predict(lr_full)[48:48 + 112, 48:48 + 96]
-    assert abs(rows["m12"]["mse_y"] - mse(whole)) < 1e-9  # 12 px > vùng nhìn 9 px
-    # ngữ cảnh 4 px, vùng nhìn 9 px: chỉ các điểm cách mép dưới 5 px bị ảnh hưởng,
-    # nên vành trong cùng (từ 8 px trở vào) phải giống hệt khi có đủ ngữ cảnh
+    assert abs(rows["m12"]["mse_y"] - mse(whole)) < 1e-9  # 12 px > receptive field 9 px
+    # context 4 px, receptive field 9 px: only points within 5 px of the bottom edge are affected,
+    # so the innermost ring (8 px inwards) must be identical to the full-context result
     assert abs(rows["m4"]["mse_ring5"] - rows["m12"]["mse_ring5"]) < 1e-9
     assert rows["m0"]["mse_ring0"] != rows["m12"]["mse_ring0"]

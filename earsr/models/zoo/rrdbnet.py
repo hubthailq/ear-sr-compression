@@ -1,5 +1,5 @@
-"""RRDBNet (ESRGAN, Real-ESRGAN, BSRGAN). Tên tham số theo BasicSR; trọng số
-kiểu KAIR được đổi tên khi nạp (``convert_kair_keys``)."""
+"""RRDBNet (ESRGAN, Real-ESRGAN, BSRGAN). Parameter names follow BasicSR; KAIR-style
+weights are renamed at load time (``convert_kair_keys``)."""
 from __future__ import annotations
 
 import torch
@@ -38,14 +38,14 @@ class RRDB(nn.Module):
 
 
 class RRDBNet(nn.Module):
-    """scale 4: hai lần phóng 2. scale 2: pixel-unshuffle 2 ở đầu vào rồi hai lần
-    phóng 2 (cách của Real-ESRGAN x2plus)."""
+    """scale 4: two upsamplings by 2. scale 2: pixel-unshuffle 2 at the input, then two upsamplings
+    by 2 (as in Real-ESRGAN x2plus)."""
 
     def __init__(self, num_in_ch: int = 3, num_out_ch: int = 3, scale: int = 4,
                  num_feat: int = 64, num_block: int = 23, num_grow_ch: int = 32):
         super().__init__()
         if scale not in (2, 4):
-            raise ValueError("RRDBNet ở đây chỉ hỗ trợ scale 2 và 4")
+            raise ValueError("this RRDBNet supports scale 2 and 4 only")
         self.scale = scale
         in_ch = num_in_ch * 4 if scale == 2 else num_in_ch
         self.conv_first = nn.Conv2d(in_ch, num_feat, 3, 1, 1)
@@ -67,7 +67,7 @@ class RRDBNet(nn.Module):
 
 
 def convert_kair_keys(sd: dict) -> dict:
-    """Tên tham số kiểu KAIR (RRDB_trunk, trunk_conv, upconv1, HRconv) -> kiểu BasicSR."""
+    """KAIR parameter names (RRDB_trunk, trunk_conv, upconv1, HRconv) -> BasicSR names."""
     out = {}
     for k, v in sd.items():
         k2 = (k.replace("RRDB_trunk.", "body.").replace(".RDB1.", ".rdb1.").replace(".RDB2.", ".rdb2.")

@@ -1,5 +1,5 @@
-"""Các phép suy giảm cơ bản trên ảnh uint8 RGB. Mọi phép ngẫu nhiên nhận một
-``numpy.random.Generator`` để tất định theo hạt giống."""
+"""Basic degradation operations on uint8 RGB images. Every random operation takes a
+``numpy.random.Generator`` so that it is deterministic for a given seed."""
 from __future__ import annotations
 
 import cv2
@@ -9,51 +9,51 @@ from ..data.resize import imresize
 
 
 def bicubic_down(hr: np.ndarray, scale: int) -> np.ndarray:
-    """Thu nhỏ bicubic kiểu MATLAB, như NTIRE. ``hr`` phải chia hết cho ``scale``."""
+    """MATLAB-style bicubic downscaling, as in NTIRE. ``hr`` must be divisible by ``scale``."""
     h, w = hr.shape[:2]
     if h % scale or w % scale:
-        raise ValueError(f"ảnh {h}×{w} không chia hết cho {scale}")
+        raise ValueError(f"the {h}×{w} image is not divisible by {scale}")
     return imresize(hr, out_size=(h // scale, w // scale))
 
 
 def jpeg(img: np.ndarray, quality: int, chroma444: bool = False) -> np.ndarray:
-    """Nén rồi giải nén JPEG ở mức ``quality`` (thang 1..100 của libjpeg).
+    """JPEG encode and decode at ``quality`` (libjpeg scale 1..100).
 
-    Mặc định của OpenCV là lấy mẫu màu 4:2:0 (Y 2×2, Cb và Cr 1×1); ``chroma444`` giữ đủ kênh màu.
+    OpenCV uses 4:2:0 chroma subsampling by default (Y 2×2, Cb and Cr 1×1); ``chroma444`` keeps full chroma.
     """
     flags = [cv2.IMWRITE_JPEG_QUALITY, int(quality)]
     if chroma444:
         flags += [cv2.IMWRITE_JPEG_SAMPLING_FACTOR, cv2.IMWRITE_JPEG_SAMPLING_FACTOR_444]
     ok, buf = cv2.imencode(".jpg", img[:, :, ::-1], flags)
     if not ok:
-        raise RuntimeError("nén JPEG thất bại")
+        raise RuntimeError("JPEG encoding failed")
     return np.ascontiguousarray(cv2.imdecode(buf, cv2.IMREAD_COLOR)[:, :, ::-1])
 
 
 def _codec(img: np.ndarray, ext: str, flags: list[int], name: str) -> np.ndarray:
     ok, buf = cv2.imencode(ext, img[:, :, ::-1], flags)
     if not ok:
-        raise RuntimeError(f"nén {name} thất bại (OpenCV có được dựng kèm bộ mã {name} không?)")
+        raise RuntimeError(f"{name} encoding failed (was OpenCV built with the {name} codec?)")
     out = cv2.imdecode(buf, cv2.IMREAD_COLOR)
     if out is None or out.shape != img.shape:
-        raise RuntimeError(f"giải nén {name} thất bại hoặc đổi kích thước")
+        raise RuntimeError(f"{name} decoding failed or changed the size")
     return np.ascontiguousarray(out[:, :, ::-1])
 
 
 def webp(img: np.ndarray, quality: int) -> np.ndarray:
-    """Nén rồi giải nén WebP có tổn hao (libwebp qua OpenCV, thang 1..100)."""
+    """Lossy WebP encode and decode (libwebp through OpenCV, scale 1..100)."""
     return _codec(img, ".webp", [cv2.IMWRITE_WEBP_QUALITY, int(quality)], "WebP")
 
 
 def avif(img: np.ndarray, quality: int) -> np.ndarray:
-    """Nén rồi giải nén AVIF (libavif qua OpenCV, thang 0..100; 100 là không tổn hao)."""
+    """AVIF encode and decode (libavif through OpenCV, scale 0..100; 100 is lossless)."""
     return _codec(img, ".avif", [cv2.IMWRITE_AVIF_QUALITY, int(quality)], "AVIF")
 
 
 def jpeg_shifted(img: np.ndarray, quality: int, dy: int, dx: int) -> np.ndarray:
-    """JPEG với lưới khối lệch so với ảnh: đệm phản chiếu ``dy`` hàng trên và ``dx`` cột trái, nén, rồi cắt lại.
+    """JPEG with a block grid offset from the image: reflect-pad ``dy`` rows on top and ``dx`` columns on the left, encode, then crop back.
 
-    Mô phỏng ảnh tai được cắt từ một ảnh đã nén, nên lưới 8×8 không bắt đầu ở góc ảnh cắt. Kích thước giữ nguyên.
+    Simulates an ear crop taken from an already compressed image, where the 8×8 grid does not start at the corner of the crop. The size is unchanged.
     """
     if dy == 0 and dx == 0:
         return jpeg(img, quality)
@@ -70,7 +70,7 @@ def gaussian_blur(img: np.ndarray, sigma: float) -> np.ndarray:
 
 
 def gaussian_noise(img: np.ndarray, sigma: float, rng: np.random.Generator) -> np.ndarray:
-    """Nhiễu Gauss cộng, ``sigma`` theo thang 0..255."""
+    """Additive Gaussian noise, ``sigma`` on the 0..255 scale."""
     if sigma <= 0:
         return img
     x = img.astype(np.float64) + rng.normal(0.0, sigma, img.shape)

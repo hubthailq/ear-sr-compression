@@ -1,9 +1,9 @@
-"""Đo độ trễ theo giao thức mục 1.5: làm nóng, đo nhiều lượt, báo trung vị và
-phân vị 95. Chỉ tính lượt chạy của mô hình, lô 1.
+"""Latency measurement: warm up, run many times, report the median and the
+95th percentile. Only the model forward pass is counted, batch size 1.
 
-Hàm này đo trên máy đang chạy (CPU hoặc GPU của PyTorch). Nó dùng để so tương
-đối giữa các mô hình trên cùng một máy và để ghép các biến thể theo độ trễ. Số
-đo cho bài báo phải lấy trên thiết bị (deploy_jetson/).
+This function measures on the current machine (PyTorch CPU or GPU). It is used to compare
+models relative to each other on one machine and to match variants by latency. The numbers
+reported in a paper must be measured on the device (deploy_jetson/).
 """
 from __future__ import annotations
 

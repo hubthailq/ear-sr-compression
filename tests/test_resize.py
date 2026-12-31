@@ -6,7 +6,7 @@ REF = np.load(__file__.replace("test_resize.py", "fixtures/resize_ref.npz"))
 
 
 def test_matches_matlab_compatible_reference():
-    """So với hàm imresize tương thích MATLAB của BasicSR (kết quả lưu sẵn)."""
+    """Compared with the MATLAB-compatible imresize of BasicSR (stored results)."""
     x = REF["x"].astype(np.float64) / 255
     for key, scale in (("d4", 0.25), ("d2", 0.5), ("u2", 2.0), ("d3", 1 / 3)):
         out = imresize(x, scale)

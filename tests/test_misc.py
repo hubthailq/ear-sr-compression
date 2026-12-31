@@ -26,8 +26,8 @@ def test_ntire_score_is_monotone():
 
 
 def test_gate_identities_and_aux_head_is_removable():
-    """Cổng bằng 1 cho đúng đầu trung thực, bằng 0 cho đúng đầu kết cấu; đầu phụ
-    không nằm trên đường tính ảnh ra."""
+    """Gate 1 gives exactly the fidelity head, gate 0 exactly the texture head; the auxiliary head
+    is not on the path to the output image."""
     torch.manual_seed(0)
     bb = build_span_variant("zero").eval()
     m = TwoHeadGated(bb).eval()
@@ -36,14 +36,14 @@ def test_gate_identities_and_aux_head_is_removable():
         out, f_s, f_t, g = m(x, return_all=True)
         assert out.shape == (1, 3, 48, 40) and g.shape == (1, 1, 48, 40)
         assert torch.equal(m(x, gate=1.0), f_s) and torch.equal(m(x, gate=0.0), f_t)
-        assert torch.allclose(f_s, bb(x))  # đầu trung thực chính là thân gốc
+        assert torch.allclose(f_s, bb(x))  # the fidelity head is the original backbone
         m.gate_bias = 50.0
-        assert torch.allclose(m(x), f_s, atol=1e-5)  # dịch cổng về phía trung thực
+        assert torch.allclose(m(x), f_s, atol=1e-5)  # shift the gate towards fidelity
         aux = AuxStructureHead(bb.feature_channels, n_maps=5)
         assert aux(bb.forward_features(x)).shape == (1, 5, 12, 10)
     hr = f_s.clone()
     lab = gate_label(f_s, f_s + 0.1, hr, tau=0.01)
-    assert lab.mean() == 1.0  # đầu kết cấu sai hơn quá τ ở mọi nơi: giữ đầu trung thực
+    assert lab.mean() == 1.0  # the texture head is worse by more than τ everywhere: keep the fidelity head
     assert gate_label(f_s, f_s, hr, tau=0.01).mean() == 0.0
 
 
@@ -71,22 +71,22 @@ def test_wild_selection_and_roles(tmp_path):
         r = np.random.default_rng(seed)
         cv2.imwrite(str(root / subj / name), cv2.GaussianBlur(r.integers(0, 256, (*hw, 3), dtype=np.uint8), (0, 0), 3))
     save("s1", "a.png", (300, 220), 1)
-    save("s1", "dup.png", (300, 220), 1)       # trùng hẳn
-    save("s1", "small.png", (150, 120), 2)      # quá nhỏ cho biên an toàn 2 lần ở cỡ 96
-    save("s2", "wide.png", (200, 900), 3)       # tỉ lệ khung bất thường
+    save("s1", "dup.png", (300, 220), 1)       # exact duplicate
+    save("s1", "small.png", (150, 120), 2)      # too small for safety margin 2 at size 96
+    save("s2", "wide.png", (200, 900), 3)       # unusual aspect ratio
     save("s2", "b.png", (260, 200), 4)
     rows = wild.scan(root)
     keep, drop = wild.select(rows, tier=96, safety=2.0)
     assert sorted(r["path"] for r in keep) == ["s1/a.png", "s2/b.png"]
     why = {r["path"]: r["why"] for r in drop}
-    assert "trùng" in why["s1/dup.png"] and "cạnh ngắn" in why["s1/small.png"] and "tỉ lệ" in why["s2/wide.png"]
+    assert "duplicate" in why["s1/dup.png"] and "short side" in why["s1/small.png"] and "aspect ratio" in why["s2/wide.png"]
     man = wild.build_hr(root, keep, tmp_path / "out", 96, "toy")
     assert man.exists() and len(man.read_text().splitlines()) == 3
 
 
 def test_wild_reads_png_with_opaque_alpha(tmp_path):
-    """Phần AWE và CVLE của AWEx là PNG 4 kênh với alpha đặc: phải đọc được, cho đúng điểm ảnh RGB.
-    Ảnh có vùng trong suốt thì loại (không tự ghép nền)."""
+    """The AWE and CVLE parts of AWEx are 4-channel PNGs with an opaque alpha: they must be read with the correct RGB pixels.
+    Images with transparent regions are rejected (no background is composited)."""
     rng = np.random.default_rng(0)
     bgr = rng.integers(0, 256, (40, 30, 3), dtype=np.uint8)
     (tmp_path / "s").mkdir()
@@ -98,16 +98,16 @@ def test_wild_reads_png_with_opaque_alpha(tmp_path):
     cv2.imwrite(str(tmp_path / "s" / "gray.png"), bgr[..., 0])
     rows = {r["path"]: r for r in wild.scan(tmp_path)}
     assert rows["s/rgb.png"]["ok"] and rows["s/opaque.png"]["ok"]
-    assert rows["s/opaque.png"]["sha1"] == rows["s/rgb.png"]["sha1"]          # cùng nội dung sau khi bỏ alpha
-    assert not rows["s/holes.png"]["ok"] and "trong suốt" in rows["s/holes.png"]["why"]
+    assert rows["s/opaque.png"]["sha1"] == rows["s/rgb.png"]["sha1"]          # same content after dropping alpha
+    assert not rows["s/holes.png"]["ok"] and "transparent" in rows["s/holes.png"]["why"]
     assert not rows["s/gray.png"]["ok"]
     img, why = wild._read(tmp_path / "s" / "opaque.png")
     assert why == "" and np.array_equal(img, bgr[:, :, ::-1])
 
 
 def test_fit_estimated_recovers_blur_and_flags_grid_edges(tmp_path):
-    """Phép khớp độ mờ: tìm lại đúng mức mờ đã dùng để tạo ảnh "thật", kết quả không phụ thuộc
-    thứ tự ứng viên, và chẩn đoán báo khi tối ưu nằm ở "không mờ" hoặc ở biên trên của lưới."""
+    """Blur fitting: recovers the blur level used to create the "real" images, independent of the
+    order of candidates, and the diagnostics report when the optimum is at "no blur" or at the upper end of the grid."""
     from earsr.data.resize import imresize
     from earsr.degrade import ops
     from earsr.degrade.fit_estimated import fit
@@ -140,7 +140,7 @@ def test_fit_estimated_recovers_blur_and_flags_grid_edges(tmp_path):
         d = a["diagnostics"]
         assert (d["best_is_no_blur"], d["best_at_upper_edge"]) == flags
         ks = lambda r: {tuple(c["blur_sigma"]): c["ks"] for c in r["diagnostics"]["blur_candidates"]}
-        assert ks(a) == ks(b)                                                  # không phụ thuộc thứ tự ứng viên
+        assert ks(a) == ks(b)                                                  # independent of the order of candidates
     roles = wild.assign_roles([f"s{i}" for i in range(20)], {"train": 0.5, "test": 0.2, "fit": 0.1, "clf": 0.1, "viewer": 0.1})
     assert len(roles) == 20 and sorted(set(roles.values())) == ["clf", "fit", "test", "train", "viewer"]
     with pytest.raises(ValueError):
@@ -160,15 +160,15 @@ def test_onnx_export_matches_pytorch(tmp_path):
         assert ("Pad" in info["ops"]) == (mode != "zeros")
 
 
-# ----------------------------------------------------------------- tăng cường độ sáng và phép thử ảnh sáng
+# ----------------------------------------------------------------- brightness augmentation and the bright-image test
 
 def _dark_images(tmp_path, n=3):
-    """Ảnh tối kiểu AMI: không điểm ảnh nào vượt 160."""
+    """Dark AMI-like images: no pixel above 160."""
     rng = np.random.default_rng(0)
     paths = []
     for i in range(n):
         img = cv2.GaussianBlur(rng.integers(0, 256, (220, 160, 3), dtype=np.uint8), (0, 0), 2.0).astype(np.float64)
-        img = np.round((img - img.min()) / (img.max() - img.min()) * 150).astype(np.uint8)   # dải 0..150
+        img = np.round((img - img.min()) / (img.max() - img.min()) * 150).astype(np.uint8)   # range 0..150
         p = tmp_path / f"im{i}.png"
         cv2.imwrite(str(p), img)
         paths.append(p)
@@ -186,15 +186,15 @@ def test_photometric_augmentation_is_off_by_default_and_deterministic(tmp_path):
     brightest = 0.0
     for idx in range(40):
         (l0, h0), (l1, h1), (l2, h2), (l3, h3) = base[idx], off[idx], on[idx], on2[idx]
-        assert torch.equal(l0, l1) and torch.equal(h0, h1)                # tắt: mẫu giống hệt
-        assert torch.equal(l2, l3) and torch.equal(h2, h3)                # bật: vẫn tất định theo (seed, idx)
+        assert torch.equal(l0, l1) and torch.equal(h0, h1)                # off: identical samples
+        assert torch.equal(l2, l3) and torch.equal(h2, h3)                # on: still deterministic in (seed, idx)
         assert l2.shape == l0.shape and h2.shape == h0.shape
         assert not torch.equal(h2, h0)
-        # ảnh LR được sinh từ ảnh HR đã đổi: độ sáng trung bình của hai ảnh đi cùng nhau
+        # the LR image is made from the changed HR image: the mean brightness of the two moves together
         assert abs(float(l2.mean()) - float(h2.mean())) < 0.03
         brightest = max(brightest, float(h2.max()))
         assert float(h0.max()) <= 160 / 255 + 1e-6
-    assert brightest == 1.0                                               # có mẫu chạm 255 (vùng cháy sáng)
+    assert brightest == 1.0                                               # some samples reach 255 (burnt-out regions)
     half = SRTrainDataset(paths, protocol="rand", patch_lr=24, seed=3, photo_prob=0.5)
     changed = sum(not torch.equal(half[i][1], base[i][1]) for i in range(200))
     assert 70 < changed < 130
@@ -211,9 +211,9 @@ def test_brightness_stress_flags_a_model_that_breaks_on_bright_images(tmp_path):
 
     hrs = [cv2.imread(str(p))[:216, :160, ::-1].copy() for p in _dark_images(tmp_path, 4)]
     assert brighten(hrs[0], 1.8).max() == 255 and np.array_equal(brighten(hrs[0], 1.0), hrs[0])
-    good = lambda lr: imresize(lr, 4.0)                                    # chính là bicubic: không bao giờ kém bicubic
+    good = lambda lr: imresize(lr, 4.0)                                    # is bicubic itself: never below bicubic
 
-    def fragile(lr):                                                       # đúng với ảnh tối, hỏng khi có điểm sáng
+    def fragile(lr):                                                       # correct on dark images, fails when there are bright pixels
         sr = imresize(lr, 4.0)
         return sr if lr.max() < 200 else np.random.default_rng(0).integers(0, 256, sr.shape, dtype=np.uint8)
 
@@ -221,11 +221,11 @@ def test_brightness_stress_flags_a_model_that_breaks_on_bright_images(tmp_path):
     bad = brightness_stress(fragile, hrs, 4)
     assert ok["stable"] and ok["n_broken"] == [0, 0, 0] and ok["model"] == ok["bicubic"] and ok["gap_drop"] == 0.0
     assert not bad["stable"] and bad["n_broken"][0] == 0 and bad["n_broken"][-1] == 4
-    assert bad["model"][0] == ok["model"][0]                              # ở hệ số 1,0 hai mô hình giống nhau
-    assert "KHÔNG ỔN ĐỊNH" in describe(bad) and describe(ok).startswith("ỔN ĐỊNH")
-    jp = brightness_stress(good, hrs, 4, kind="bicjpeg75")                 # chạy được với kiểu suy giảm khác
+    assert bad["model"][0] == ok["model"][0]                              # at gain 1.0 the two models are the same
+    assert "UNSTABLE" in describe(bad) and describe(ok).startswith("STABLE")
+    jp = brightness_stress(good, hrs, 4, kind="bicjpeg75")                 # runs with another degradation type
     assert jp["stable"] and jp["model"][0] < ok["model"][0]
-    # kém bicubic đều ở mọi hệ số (như mô hình chưa tinh chỉnh trên ảnh nén) KHÔNG phải mất ổn định
+    # uniformly below bicubic at every gain (like a model not fine-tuned on compressed images) is NOT instability
     worse = lambda lr: cv2.GaussianBlur(imresize(lr, 4.0), (0, 0), 1.0)
     w = brightness_stress(worse, hrs, 4)
     assert all(m < b for m, b in zip(w["model"], w["bicubic"])) and w["stable"] and w["gap_drop"] < 1.5

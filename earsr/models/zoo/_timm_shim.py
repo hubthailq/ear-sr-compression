@@ -1,4 +1,4 @@
-"""Ba hàm nhỏ SwinIR cần từ timm, viết lại để project không phụ thuộc timm."""
+"""Three small functions SwinIR needs from timm, rewritten so that the project does not depend on timm."""
 from __future__ import annotations
 
 import collections.abc
@@ -19,7 +19,7 @@ def trunc_normal_(tensor, mean=0.0, std=1.0, a=-2.0, b=2.0):
 
 
 class DropPath(nn.Module):
-    """Stochastic depth theo từng mẫu. Ở chế độ eval là phép đồng nhất."""
+    """Per-sample stochastic depth. The identity in eval mode."""
 
     def __init__(self, drop_prob: float = 0.0):
         super().__init__()

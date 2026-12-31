@@ -1,5 +1,5 @@
-"""Các mục tiêu huấn luyện ngoài L1, dữ liệu trộn, điểm mốc trong bộ dữ liệu, và
-``scripts/train.py`` chạy đầu cuối trên dữ liệu giả (vài bước, CPU)."""
+"""Training objectives beyond L1, mixed data, landmarks in the dataset, and
+``scripts/train.py`` run end to end on synthetic data (a few steps, CPU)."""
 import importlib.util
 import cv2  # noqa: F811
 import json
@@ -71,15 +71,15 @@ def test_variant_tokens():
     with pytest.raises(ValueError):
         build_trainable("span", "zero-c56", "pub", 4)
     with pytest.raises(ValueError):
-        build_trainable("rlfn", "zero-c56", "none", 4)       # mô hình trong kho chỉ nhận kiểu đệm
+        build_trainable("rlfn", "zero-c56", "none", 4)       # registry models accept only the padding type
     with pytest.raises(ValueError):
-        build_trainable("rlfn", "reflect", "none", 4)        # RLFN có phép toán không cục bộ (ESA)
+        build_trainable("rlfn", "reflect", "none", 4)        # RLFN has a non-local operation (ESA)
 
 
 @pytest.mark.parametrize("backbone", ["span", "span26", "pds26", "pkdsr26", "dscf26", "disp26", "errn26"])
 def test_padding_mode_on_any_backbone_changes_only_the_border(backbone):
-    """Đổi kiểu đệm trên cùng một bộ trọng số: lòng ảnh giữ nguyên, chỉ vùng sát mép đổi;
-    lưu rồi nạp lại cho đúng kết quả; mọi tham số vẫn học được."""
+    """Changing the padding type on the same weights: the interior is unchanged, only the border region changes;
+    saving and reloading gives the same result; all parameters remain trainable."""
     torch.manual_seed(0)
     zero = build_trainable(backbone, "zero", "none", 4).eval()
     x = torch.rand(1, 3, 72, 72)
@@ -92,15 +92,15 @@ def test_padding_mode_on_any_backbone_changes_only_the_border(backbone):
         with torch.no_grad():
             y = m(x)
         d = (y - y0).abs().amax((0, 1))
-        assert float(d.max()) > 1e-4, "kiểu đệm phải làm đổi đầu ra ở mép"
-        r = 30 * 4                                          # lòng ảnh, cách mép 30 px ảnh vào
+        assert float(d.max()) > 1e-4, "the padding type must change the output at the border"
+        r = 30 * 4                                          # interior, 30 input pixels from the border
         inner = d[r:-r, r:-r]
         assert float(inner.max()) < 1e-5 * max(1.0, float(y0.abs().max())), (backbone, mode, float(inner.max()))
         assert trainable_fraction(m) == 1.0 or backbone == "span"
 
 
 def test_deploy_form_baseline_is_trainable():
-    """SPAN 28 kênh công bố ở dạng đã gộp; khi tinh chỉnh, mọi tham số phải có gradient."""
+    """Published 28-channel SPAN in merged form; when fine-tuned, every parameter must get a gradient."""
     m = build_trainable("span_ch28", "zero", "none", 4)
     assert trainable_fraction(m) == 1.0
     assert trainable_fraction(build_trainable("span", "zero", "none", 4)) == 1.0
@@ -119,13 +119,13 @@ def test_ldl_artifact_map_matches_definition():
     assert w.shape == (2, 1, 16, 16) and (w >= 0).all()
     r_sr, r_ema = (hr - sr).abs().sum(1, keepdim=True), (hr - ema).abs().sum(1, keepdim=True)
     assert (w[r_sr < r_ema] == 0).all() and (w[r_sr >= r_ema] > 0).all()
-    # tính tay phương sai cục bộ tại một điểm trong lòng ảnh
+    # compute by hand the local variance at one interior point
     b, y, x = 1, 8, 9
     local = r_sr[b, 0, y - 3:y + 4, x - 3:x + 4].var(unbiased=True)
     glob = r_sr[b].var() ** 0.2
     if r_sr[b, 0, y, x] >= r_ema[b, 0, y, x]:
         assert torch.allclose(w[b, 0, y, x], local * glob, rtol=1e-4)
-    # mô hình trùng EMA và trùng đáp án: không phạt
+    # model equal to the EMA and to the target: no penalty
     assert float(ldl_loss(hr.clone(), hr, hr.clone())) == 0.0
     sr.requires_grad_(True)
     ldl_loss(sr, hr, ema).backward()
@@ -139,12 +139,12 @@ def test_perceptual_and_discriminator_shapes():
     assert not p.training and all(not q.requires_grad for q in p.parameters())
     assert set(p.features(a)) == {"conv1_2", "conv2_2", "conv3_4", "conv4_4", "conv5_4"}
     assert p.features(a)["conv5_4"].shape[1] == 512 and p.features(a)["conv1_2"].shape[1] == 64
-    assert (p.features(a)["conv1_2"] < 0).any(), "đặc trưng phải lấy trước ReLU"
+    assert (p.features(a)["conv1_2"] < 0).any(), "features must be taken before the ReLU"
     d = UNetDiscriminatorSN(num_feat=8)
     assert d(torch.rand(2, 3, 96, 96)).shape == (2, 1, 96, 96)
 
 
-# ----------------------------------------------------------------- mục tiêu
+# ----------------------------------------------------------------- objectives
 
 def _batch(n=2, p=8, s=4):
     torch.manual_seed(1)
@@ -174,7 +174,7 @@ def test_gan_and_ldl_objectives_update_generator_and_discriminator():
     assert np.isfinite(loss) and moved > 0 and {"pix", "percep", "g_gan", "d_real", "d_fake"} <= set(logs)
     assert sum(float((a - b).abs().sum()) for a, b in zip(d_before, obj.disc.parameters())) > 0
     assert all(q.requires_grad for q in obj.disc.parameters())
-    # trạng thái lưu và nạp lại được
+    # state can be saved and reloaded
     obj2 = GanObjective(d_feat=8, percep_pretrained=False)
     obj2.load_state_dict(obj.state_dict())
     assert all(torch.equal(a, b) for a, b in zip(obj.disc.state_dict().values(), obj2.disc.state_dict().values()))
@@ -195,14 +195,14 @@ def test_aux_objective_masks_unlabeled_and_leaves_plain_backbone():
     target = torch.rand(2, 5, 8, 8)
     _, logs, moved = _step(model, obj, [lr, hr, target, torch.tensor([1.0, 0.0])])
     assert moved > 0 and logs["labeled"] == 0.5
-    # ảnh không nhãn không đóng góp vào loss phụ: đổi bản đồ của nó, loss phụ không đổi
+    # unlabelled images do not contribute to the auxiliary loss: changing their maps leaves it unchanged
     t2 = target.clone()
     t2[1] += 5.0
     l_a = obj.loss(model, [lr, hr, target, torch.tensor([1.0, 0.0])], 0, None)[1]["aux"]
     l_b = obj.loss(model, [lr, hr, t2, torch.tensor([1.0, 0.0])], 0, None)[1]["aux"]
     assert abs(l_a - l_b) < 1e-7
     assert obj.loss(model, [lr, hr, target, torch.zeros(2)], 0, None)[1]["aux"] == 0.0
-    # checkpoint mô hình không chứa đầu phụ
+    # the model checkpoint does not contain the auxiliary head
     assert not any("head" in k for k in model.state_dict()) and "head" in obj.state_dict()
     with pytest.raises(TypeError):
         make_objective("aux", build_trainable("rlfn", "zero", "none", 4), n_maps=5)
@@ -214,19 +214,19 @@ def test_n3_two_stages_train_only_what_they_should():
     model = TwoHeadGated(back, hidden=4)
     snap = lambda mod: {k: v.clone() for k, v in mod.state_dict().items()}
     changed = lambda a, mod: {k for k, v in mod.state_dict().items() if not torch.equal(a[k], v)}
-    # giai đoạn 1, cấu hình A: chỉ đầu kết cấu đổi
+    # stage 1, configuration A: only the texture head changes
     s = snap(model)
     objA = N3HeadsObjective("A", d_feat=8, percep_pretrained=False)
     _step(model, objA, _batch())
     ch = changed(s, model)
     assert ch and all(k.startswith("head_t.") for k in ch)
-    # cấu hình B: thân cũng đổi, cổng thì không
+    # configuration B: the backbone changes too, the gate does not
     s = snap(model)
     _, logs, _ = _step(model, N3HeadsObjective("B", d_feat=8, percep_pretrained=False), _batch())
     ch = changed(s, model)
     assert any(k.startswith("backbone.") for k in ch) and not any(k.startswith("gate.") for k in ch)
     assert "pix_s" in logs
-    # giai đoạn 2: chỉ cổng đổi
+    # stage 2: only the gate changes
     s = snap(model)
     _, logs, _ = _step(model, N3GateObjective(tau=0.0), _batch())
     ch = changed(s, model)
@@ -241,11 +241,11 @@ def test_build_n3_copies_fidelity_head():
     assert torch.allclose(f_s, f_t, atol=1e-6)
 
 
-# ----------------------------------------------------------------- dữ liệu
+# ----------------------------------------------------------------- data
 
 def test_point_coordinates_follow_resize_crop_and_flip(tmp_path):
-    """Vẽ một chấm sáng lên ảnh gốc; sau mọi phép biến đổi của bộ dữ liệu, đỉnh của
-    bản đồ điểm mốc phải trùng vị trí chấm sáng trong patch LR."""
+    """Draw a bright dot on the original image; after all transforms of the dataset, the peak of the
+    landmark map must coincide with the dot position in the LR patch."""
     h, w = 351, 246
     paths, lms = [], {}
     rng = np.random.default_rng(0)
@@ -264,7 +264,7 @@ def test_point_coordinates_follow_resize_crop_and_flip(tmp_path):
         for idx in range(60):
             lr, hr, hm, has = ds[idx]
             assert has == 1 and hm.shape == (1, 20, 20)
-            if hm.max() < 0.9:      # chấm nằm ngoài patch
+            if hm.max() < 0.9:      # the dot is outside the patch
                 continue
             py, px = np.unravel_index(int(hm[0].argmax()), (20, 20))
             g = lr.mean(0).numpy()
@@ -274,7 +274,7 @@ def test_point_coordinates_follow_resize_crop_and_flip(tmp_path):
             assert abs(ys.mean() - py) <= 1.0 and abs(xs.mean() - px) <= 1.0, (proto, idx)
             hits += 1
         assert hits >= 5, proto
-    # ảnh không có nhãn: cờ bằng 0, bản đồ toàn 0
+    # image without labels: flag 0, map all zeros
     ds = SRTrainDataset(paths, scale=4, protocol="fixed", patch_lr=16, tier=96, landmarks={}, n_landmarks=1)
     _, _, hm, has = ds[0]
     assert has == 0 and float(hm.abs().sum()) == 0
@@ -293,7 +293,7 @@ def test_min_downscale_never_upsamples(fake_ami):
     from earsr.data.datasets import list_images
     paths = list_images(fake_ami["extra"])
     ds = SRTrainDataset(paths, scale=4, protocol="rand", patch_lr=8, rand_grid=(96, 128, 160), min_downscale=2.0)
-    # cạnh ngắn 200 -> chỉ 96; 260 -> 96, 128; 120 -> bị loại
+    # short side 200 -> 96 only; 260 -> 96, 128; 120 -> dropped
     assert ds.dropped == 2 and sorted(set(ds.sizes)) == [(96,), (96, 128)]
     for i in range(20):
         lr, hr = ds[i]
@@ -307,7 +307,7 @@ def test_min_downscale_never_upsamples(fake_ami):
     assert 0.2 < np.mean(u) < 0.3 and len(mixed.paths) == len(ds.paths) + len(a.paths)
 
 
-# ----------------------------------------------------------------- train.py đầu cuối
+# ----------------------------------------------------------------- train.py end to end
 
 def _args(f, exp, *more):
     return ["--exp", exp, "--fold", "2", "--ami-raw", str(f["raw"]), "--bench", str(f["bench"]), "--folds",
@@ -322,7 +322,7 @@ def test_train_script_end_to_end(fake_ami, monkeypatch):
     tr = _script("train")
     monkeypatch.setattr(tr, "make_objective", lambda name, model=None, **kw: make_objective(
         name, model, **({**kw, "d_feat": 8, "percep_pretrained": False} if name in ("gan", "ldl", "n3s1A", "n3s1B") else kw)))
-    # 1. mốc L1 với ảnh thêm và suy giảm ngẫu nhiên; có bảng kiểm tra gờ
+    # 1. L1 baseline with extra images and random degradation; with ridge tables
     out = tr.main(_args(f, "S9", "--variant", "zero-c8-b2", "--degrade", "generic", "--extra-dir", str(f["extra"]),
                         "--extra-name", "fake", "--ridge", "--tag", "lr2e-4"))
     rid = "S9_span-zero-c8-b2+xfake+lr2e-4_none_fixed_x4_hr96_generic_f2"
@@ -334,7 +334,7 @@ def test_train_script_end_to_end(fake_ami, monkeypatch):
     cfg = json.loads((run / "config.json").read_text())
     assert cfg["extra"]["variant"] == "zero-c8-b2" and cfg["extra"]["n_extra_images"] == 6
     assert runlog.status_of(f["dir"] / "runs.csv", rid) == "done"
-    # nạp lại mô hình từ thư mục lần chạy: cho đúng số đo đã ghi
+    # reload the model from the run folder: gives exactly the recorded metric
     model, _ = load_run_model(run)
     assert model.feature_channels == 8
     pred = predictor_from_run(run)
@@ -344,7 +344,7 @@ def test_train_script_end_to_end(fake_ami, monkeypatch):
     d2 = pd.read_csv(f["dir"] / "again.csv")
     assert np.allclose(d.sort_values("key").psnr_y.values, d2.sort_values("key").psnr_y.values, atol=1e-6)
 
-    # evaluate.py --runs: tự giới hạn ở người test của fold; export_for_device.py --runs: xuất ONNX khớp PyTorch
+    # evaluate.py --runs: restricts itself to the test subjects of the fold; export_for_device.py --runs: ONNX export matches PyTorch
     import sys
     sys.path.insert(0, str(ROOT / "scripts"))
     _script("evaluate").main(["--bench", str(f["bench"]), "--folds", str(f["folds"]), "--tiers", "96", "--kinds",
@@ -362,7 +362,7 @@ def test_train_script_end_to_end(fake_ami, monkeypatch):
     idx = json.loads((f["dir"] / "onnx" / "index.json").read_text())
     assert len(idx) == 1 and idx[0]["kind"] == "trained" and idx[0]["rel_diff"] < 1e-4
 
-    # 2. thân bản GAN khởi tạo từ thân L1
+    # 2. GAN backbone initialised from the L1 backbone
     best = str(run / "ckpt" / "best.pt")
     tr.main(_args(f, "S9", "--variant", "zero-c8-b2", "--objective", "gan", "--pretrain", "pf", "--init-ckpt", best,
                   "--no-test"))
@@ -370,7 +370,7 @@ def test_train_script_end_to_end(fake_ami, monkeypatch):
     assert json.loads((g / "summary.json").read_text())["select"] == "last"
     assert "g_gan" in pd.read_csv(g / "log.csv").terms.iloc[-1]
 
-    # 3. N3: giai đoạn 1 (cấu hình A) rồi giai đoạn 2, có hai điểm vận hành
+    # 3. N3: stage 1 (configuration A) then stage 2, with two operating points
     tr.main(_args(f, "S9", "--variant", "zero-c8-b2", "--objective", "n3s1A", "--pretrain", "pf", "--init-ckpt", best,
                   "--no-test"))
     s1 = f["dir"] / "runs" / "S9_span-zero-c8-b2+n3s1A_pf_fixed_x4_hr96_bic_f2" / "ckpt" / "best.pt"
@@ -381,16 +381,16 @@ def test_train_script_end_to_end(fake_ami, monkeypatch):
     assert len(ops["curve"]) == 11 and ops["F"] is not None
     assert (s2 / "test_hr96_x4_bic_headS.csv").exists() and (s2 / "test_hr96_x4_bic_headT.csv").exists()
     hs = pd.read_csv(s2 / "test_hr96_x4_bic_headS.csv")
-    # cấu hình A: đầu trung thực giữ nguyên thân L1, nên PSNR bằng PSNR của thân trên ảnh bicubic
+    # configuration A: the fidelity head keeps the L1 backbone, so PSNR equals that of the backbone on bicubic images
     m, _ = load_run_model(s2)
     assert isinstance(m, TwoHeadGated)
     assert np.isfinite(hs.psnr_y).all()
 
-    # cùng mã lần chạy nhưng khác siêu tham số: bị chặn, không lặng lẽ dùng lại checkpoint
-    with pytest.raises(SystemExit, match="siêu tham số khác"):
+    # same run id but different hyperparameters: blocked, the checkpoint is not silently reused
+    with pytest.raises(SystemExit, match="different hyperparameters"):
         tr.main(_args(f, "S9", "--variant", "zero-c8-b2", "--degrade", "generic", "--extra-dir", str(f["extra"]),
                       "--extra-name", "fake", "--ridge", "--tag", "lr2e-4", "--lr", "5e-5"))
-    # 4. fold giữ kín bị chặn với phép thử quyết định; lần chạy lỗi được ghi sổ
+    # 4. the held-out fold is blocked for decision tests; a failed run is recorded
     with pytest.raises(SystemExit):
         tr.main(["--exp", "T6", "--fold", "1", "--ami-raw", "x", "--bench", "x"])
     with pytest.raises(ValueError):
@@ -410,15 +410,15 @@ def test_train_script_aux_with_landmarks(fake_ami):
     run = f["dir"] / "runs" / "S9_span-zero-c8-b2+aux_none_fixed_x4_hr96_bic_f2"
     terms = json.loads(pd.read_csv(run / "log.csv").terms.iloc[-1])
     assert "aux" in terms and out["objective"] == "aux"
-    m, _ = load_run_model(run)       # checkpoint là thân thường, không có đầu phụ
+    m, _ = load_run_model(run)       # the checkpoint is a plain backbone, without the auxiliary head
     assert isinstance(m, SPAN)
 
 
 @pytest.mark.skipif(not (Path(__file__).resolve().parents[1] / "weights" / "team00_rlfn.pth").is_file(),
-                    reason="cần trọng số công bố (bash scripts/get_weights.sh)")
+                    reason="published weights needed (bash scripts/get_weights.sh)")
 def test_pretrain_script_controlled_track(tmp_path, monkeypatch):
-    """Nhánh có kiểm soát: một mốc khác họ (RLFN) học lại từ đầu bằng đúng script tiền huấn luyện,
-    rồi train.py tinh chỉnh từ checkpoint đó."""
+    """Controlled track: a baseline of another family (RLFN) is trained from scratch with the pretraining script,
+    then train.py fine-tunes from that checkpoint."""
     import sys
     rng = np.random.default_rng(0)
     d = tmp_path / "gen"
@@ -434,7 +434,7 @@ def test_pretrain_script_controlled_track(tmp_path, monkeypatch):
     run = tmp_path / "runs" / "PRE_rlfn-zero_ps50_na_x4_hrall_bic_f0"
     m, cfg = load_run_model(run)
     assert cfg["extra"]["backbone"] == "rlfn" and m(torch.rand(1, 3, 24, 24)).shape == (1, 3, 96, 96)
-    # khởi tạo ngẫu nhiên: không trùng trọng số công bố
+    # random initialisation: does not coincide with the published weights
     pub = build_trainable("rlfn", "zero", "pub", 4)
     k = next(iter(pub.state_dict()))
     assert not torch.allclose(pub.state_dict()[k], m.state_dict()[k])

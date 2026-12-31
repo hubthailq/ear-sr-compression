@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Kiểm tra các bộ dữ liệu đã đặt đúng chỗ và đúng cấu trúc chưa (xem docs/DATA_AND_OUTPUTS.md).
+"""Check that the datasets are in place and have the expected layout (see docs/DATA_AND_OUTPUTS.md).
 
-  python scripts/check_data.py                 # dùng bố cục mặc định dưới data/raw
-  python scripts/check_data.py --root /data    # nếu dữ liệu nằm ở nơi khác
+  python scripts/check_data.py                 # default layout under data/raw
+  python scripts/check_data.py --root /data    # if the data are elsewhere
 
-Chỉ đọc tên file và phần đầu file ảnh; không sửa gì. AMI là bộ bắt buộc; các bộ
-khác chỉ cần khi tới bước dùng chúng.
+Reads file names and image headers only; changes nothing. AMI is required; the other
+sets are needed only when the corresponding step is run.
 """
 from __future__ import annotations
 
@@ -22,13 +22,13 @@ from earsr.data import ami  # noqa: E402
 from earsr.landmarks.pts import find_pairs  # noqa: E402
 
 EXTS = (".jpg", ".jpeg", ".png", ".bmp")
-# (thư mục con, bắt buộc?, dùng cho việc gì)
-LAYOUT = [("AMI", True, "benchmark chính; mọi giai đoạn"),
-          ("DIV2K_train_HR", False, "tiền huấn luyện (T6 iv)"),
-          ("DIV2K_valid_HR", False, "validation của tiền huấn luyện; phép thử ngữ cảnh và tương tác (T6 v)"),
-          ("EarVN1.0", False, "N2: ước lượng suy giảm, bộ phân loại, ảnh thêm, test ngoài thực tế"),
-          ("awex", False, "test chéo ngoài thực tế"),
-          ("landmarks", False, "N1 và độ lệch điểm mốc (tùy chọn)")]
+# (subfolder, required?, what it is used for)
+LAYOUT = [("AMI", True, "main benchmark; every stage"),
+          ("DIV2K_train_HR", False, "pre-training (T6 iv)"),
+          ("DIV2K_valid_HR", False, "pre-training validation; context and interaction tests (T6 v)"),
+          ("EarVN1.0", False, "N2: degradation estimation, classifier, extra images, in-the-wild test"),
+          ("awex", False, "in-the-wild cross-dataset test"),
+          ("landmarks", False, "N1 and landmark error (optional)")]
 
 
 def _images(d: Path) -> list[Path]:
@@ -39,42 +39,42 @@ def check_ami(d: Path) -> tuple[bool, str]:
     items = ami.scan_ami(d)
     rep = ami.check_ami(items)
     if rep["n_images"] != 700 or rep["n_subjects"] != 100 or rep["incomplete_subjects"] or rep["duplicate_keys"]:
-        return False, f"cần 700 file NNN_<góc>_ear.jpg của 100 người; thấy {rep['n_images']} ảnh, {rep['n_subjects']} người"
+        return False, f"700 files NNN_<view>_ear.jpg of 100 subjects are needed; found {rep['n_images']} images, {rep['n_subjects']} subjects"
     sizes = Counter()
     for it in items[::25]:
         with Image.open(it.path) as im:
             sizes[im.size] += 1
     if set(sizes) != {(492, 702)}:
-        return False, f"ảnh phải cỡ 492×702 (rộng × cao); thấy {dict(sizes)}"
+        return False, f"images must be 492×702 (width × height); found {dict(sizes)}"
     other = len(_images(d)) - 700
-    return True, "700 ảnh, 100 người, 492×702" + (f" (bỏ qua {other} file ảnh khác)" if other else "")
+    return True, "700 images, 100 subjects, 492×702" + (f" ({other} other image files ignored)" if other else "")
 
 
 def check_subject_tree(d: Path, min_subjects: int) -> tuple[bool, str]:
     imgs = _images(d)
     if not imgs:
-        return False, "không có ảnh nào"
+        return False, "no images"
     loose = [p for p in imgs if p.parent == d]
     subj = Counter(p.parent.name for p in imgs if p.parent != d)
     if loose and not subj:
-        return False, "ảnh nằm thẳng trong thư mục gốc; cần dạng <gốc>/<người>/<ảnh>"
+        return False, "images are directly in the root folder; the layout <root>/<subject>/<image> is needed"
     depth = Counter(len(p.relative_to(d).parts) for p in imgs)
-    msg = f"{len(imgs)} ảnh, {len(subj)} thư mục người"
+    msg = f"{len(imgs)} images, {len(subj)} subject folders"
     if len(depth) > 1 or 2 not in depth:
-        msg += f"; CHÚ Ý: độ sâu thư mục không đều {dict(depth)} (mã người lấy từ tên thư mục chứa ảnh)"
+        msg += f"; NOTE: uneven folder depth {dict(depth)} (the subject id is taken from the folder holding the image)"
     if len(subj) < min_subjects:
-        return False, msg + f"; ít hơn {min_subjects} người, kiểm lại cấu trúc"
+        return False, msg + f"; fewer than {min_subjects} subjects, check the layout"
     return True, msg
 
 
 def check_flat(d: Path, min_images: int) -> tuple[bool, str]:
     n = len(_images(d))
-    return n >= min_images, f"{n} ảnh" + ("" if n >= min_images else f" (mong đợi từ {min_images})")
+    return n >= min_images, f"{n} images" + ("" if n >= min_images else f" (at least {min_images} expected)")
 
 
 def check_landmarks(d: Path) -> tuple[bool, str]:
     pairs = find_pairs(d)
-    return bool(pairs), f"{len(pairs)} cặp ảnh và file .pts cùng tên"
+    return bool(pairs), f"{len(pairs)} image and .pts pairs with the same name"
 
 
 def main(argv=None) -> int:
@@ -82,7 +82,7 @@ def main(argv=None) -> int:
     ap.add_argument("--root", default="data/raw")
     for name, _, _ in LAYOUT:
         ap.add_argument(f"--{name.lower().replace('_', '-').replace('.', '')}", default=None,
-                        help=f"đường dẫn riêng cho {name} (mặc định <root>/{name})")
+                        help=f"separate path for {name} (default <root>/{name})")
     a = ap.parse_args(argv)
     checks = {"AMI": check_ami, "DIV2K_train_HR": lambda d: check_flat(d, 800),
               "DIV2K_valid_HR": lambda d: check_flat(d, 100), "EarVN1.0": lambda d: check_subject_tree(d, 100),
@@ -91,16 +91,16 @@ def main(argv=None) -> int:
     for name, required, use in LAYOUT:
         d = Path(getattr(a, name.lower().replace(".", "")) or Path(a.root) / name)
         if not d.is_dir():
-            status, msg = ("THIẾU" if required else "chưa có"), "không thấy thư mục"
+            status, msg = ("MISSING" if required else "absent"), "folder not found"
             bad += required
         else:
             ok, msg = checks[name](d)
-            status = "ĐẠT" if ok else "SAI"
+            status = "OK" if ok else "BAD"
             bad += (not ok) and required
-        print(f"[{status:7s}] {name:15s} {d}\n            {msg}\n            dùng cho: {use}")
+        print(f"[{status:7s}] {name:15s} {d}\n            {msg}\n            used for: {use}")
     w = Path("weights")
     n = len(list(w.glob("*.pth"))) if w.is_dir() else 0
-    print(f"[{'ĐẠT' if n >= 24 else 'THIẾU':7s}] trọng số        {w}  ({n}/24 file .pth; chạy bash scripts/get_weights.sh)")
+    print(f"[{'OK' if n >= 24 else 'MISSING':7s}] weights         {w}  ({n}/24 .pth files; run bash scripts/get_weights.sh)")
     return 1 if bad else 0
 
 

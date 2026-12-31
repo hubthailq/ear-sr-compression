@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Do do tre TensorRT FP16 tren Jetson cho moi file ONNX trong ./onnx (T3).
+"""Measure the TensorRT FP16 latency on a Jetson for every ONNX file in ./onnx (T3).
 
-CHUA DUOC CHAY THU TREN THIET BI THAT. File nay duoc viet theo tai lieu cua
-trtexec (TensorRT 8.x). Neu dong "Latency" cua trtexec tren may ban co dang
-khac, ket qua tho van duoc luu trong ./logs de doc tay.
+NOT YET RUN ON A REAL DEVICE. This file follows the documentation of trtexec
+(TensorRT 8.x). If the "Latency" line of trtexec on your machine has another
+form, the raw output is still saved in ./logs for reading by hand.
 
-Yeu cau: JetPack co san trtexec (/usr/src/tensorrt/bin/trtexec). Khong can
-PyTorch. Chay duoc voi Python 3.6 (JetPack 4.6, Jetson Nano ban 2019).
+Requirements: JetPack with trtexec (/usr/src/tensorrt/bin/trtexec). PyTorch is
+not needed. Runs with Python 3.6 (JetPack 4.6, Jetson Nano 2019).
 
-Giao thuc (muc 1.5 cua ke hoach):
-  - che do nguon cao nhat va khoa xung nhip TRUOC khi chay:
+Protocol:
+  - highest power mode and locked clocks BEFORE running:
         sudo nvpmodel -m 0
         sudo jetson_clocks
-  - FP16, lo 1, kich thuoc vao co dinh trong file ONNX
-  - 50 luot lam nong (uoc luong bang thoi gian), 500 luot do
-  - bao trung vi va phan vi 95; chi tinh luot chay cua mo hinh (GPU compute)
+  - FP16, batch 1, the fixed input size of the ONNX file
+  - 50 warm-up runs (approximated by time), 500 timed runs
+  - report the median and the 95th percentile; only the model run counts (GPU compute)
 
-Cach chay:
+Usage:
     python3 bench_trtexec.py --note "Jetson Nano 4GB, JetPack 4.6.1, MAXN, jetson_clocks"
 
-Ket qua: latency_trt.csv va thu muc logs/. Gui lai ca hai.
-Mo hinh nao khong dung duoc engine (vi du TensorRT khong ho tro kieu dem) se co
-status = build_failed; do la thong tin can biet, khong phai loi cua script.
+Output: latency_trt.csv and the logs/ folder. Keep both.
+A model for which the engine cannot be built (for example an unsupported padding type) gets
+status = build_failed; this is information to record, not a fault of the script.
 """
 from __future__ import print_function
 
@@ -58,7 +58,7 @@ def device_info():
     try:
         info["nvpmodel"] = subprocess.check_output(["nvpmodel", "-q"], stderr=subprocess.STDOUT).decode().strip().replace("\n", " | ")
     except Exception as e:
-        info["nvpmodel"] = "khong doc duoc: %s" % e
+        info["nvpmodel"] = "could not be read: %s" % e
     temps = []
     for z in sorted(glob.glob("/sys/devices/virtual/thermal/thermal_zone*/temp")):
         t = read_text(z)
@@ -105,23 +105,23 @@ def main():
     ap.add_argument("--trtexec", default="/usr/src/tensorrt/bin/trtexec")
     ap.add_argument("--out", default="latency_trt.csv")
     ap.add_argument("--iterations", type=int, default=500)
-    ap.add_argument("--warmup-ms", type=int, default=2000, help="thoi gian lam nong; 2 giay la hon 50 luot voi mo hinh duoi 40 ms")
+    ap.add_argument("--warmup-ms", type=int, default=2000, help="warm-up time; 2 seconds is more than 50 runs for a model under 40 ms")
     ap.add_argument("--workspace-mb", type=int, default=1024)
     ap.add_argument("--no-fp16", action="store_true")
-    ap.add_argument("--note", default="", help="BAT BUOC: doi may, JetPack, che do nguon, da chay jetson_clocks chua")
+    ap.add_argument("--note", default="", help="REQUIRED: device model, JetPack, power mode, whether jetson_clocks was run")
     a = ap.parse_args()
     if not os.path.isfile(a.trtexec):
-        sys.exit("khong thay trtexec o %s (dung --trtexec de chi duong dan)" % a.trtexec)
+        sys.exit("trtexec not found at %s (use --trtexec to give the path)" % a.trtexec)
     if not a.note:
-        print("CANH BAO: --note dang trong. Hay ghi doi may, JetPack va che do nguon.")
+        print("WARNING: --note is empty. Record the device model, JetPack and power mode.")
     files = sorted(glob.glob(os.path.join(a.onnx_dir, "*.onnx")))
     if not files:
-        sys.exit("khong co file .onnx trong %s" % a.onnx_dir)
+        sys.exit("no .onnx file in %s" % a.onnx_dir)
     log_dir = "logs"
     if not os.path.isdir(log_dir):
         os.makedirs(log_dir)
     info = device_info()
-    print("thiet bi:", info)
+    print("device:", info)
     rows = []
     for p in files:
         print("== %s" % os.path.basename(p))
@@ -141,7 +141,7 @@ def main():
         w.writeheader()
         for r in rows:
             w.writerow(r)
-    print("da ghi %s (%d mo hinh). Gui lai file nay va thu muc logs/." % (a.out, len(rows)))
+    print("written %s (%d models). Keep this file and the logs/ folder." % (a.out, len(rows)))
 
 
 if __name__ == "__main__":

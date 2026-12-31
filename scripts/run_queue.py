@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Chạy tuần tự một danh sách lệnh (một GPU, một việc một lúc).
+"""Run a list of commands one after another (one GPU, one job at a time).
 
   python scripts/run_queue.py jobs/t6ii.txt
 
-- Dòng trống và dòng bắt đầu bằng # bị bỏ qua.
-- Trạng thái từng dòng được lưu ở ``<file>.state.json``; chạy lại sẽ bỏ qua dòng đã
-  xong và thử lại dòng lỗi. Lệnh ``train.py`` còn tự tiếp tục từ checkpoint gần nhất.
-- Một lệnh lỗi không dừng hàng đợi; đầu ra của từng lệnh ở ``<file>.logs/NNN.log``.
-- Dừng êm: tạo file ``<file>.stop`` (hàng đợi dừng sau lệnh đang chạy).
+- Empty lines and lines starting with # are skipped.
+- The state of each line is saved in ``<file>.state.json``; running again skips finished
+  lines and retries failed ones. ``train.py`` commands also resume from the latest checkpoint.
+- A failing command does not stop the queue; the output of each command is in ``<file>.logs/NNN.log``.
+- To stop cleanly, create ``<file>.stop`` (the queue stops after the running command).
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def main(argv=None) -> dict:
             counts["skipped"] += 1
             continue
         if stop_f.exists():
-            print(f"thấy {stop_f}: dừng trước lệnh {i}")
+            print(f"found {stop_f}: stopping before command {i}")
             break
         print(f"[{i}/{len(lines)}] {cmd}", flush=True)
         if a.dry_run:
@@ -52,7 +52,7 @@ def main(argv=None) -> dict:
         state[h] = {"status": status, "returncode": rc, "minutes": round((time.time() - t0) / 60, 1), "cmd": cmd,
                     "finished": time.strftime("%Y-%m-%d %H:%M:%S")}
         state_f.write_text(json.dumps(state, indent=1, ensure_ascii=False))
-        print(f"    -> {status} sau {state[h]['minutes']} phút" + ("" if rc == 0 else f" (xem {log_d / f'{i:03d}.log'})"),
+        print(f"    -> {status} after {state[h]['minutes']} minutes" + ("" if rc == 0 else f" (see {log_d / f'{i:03d}.log'})"),
               flush=True)
     print(counts)
     return counts

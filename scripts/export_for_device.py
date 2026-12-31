@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Xuất các file ONNX cần đo trên thiết bị (T3) vào ``deploy_jetson/onnx/``.
+"""Export the ONNX files to be measured on the device (T3) into ``deploy_jetson/onnx/``.
 
-Hai nhóm:
-1. Mọi mô hình trong kho có trọng số, ở cỡ ảnh vào của mục 1.5:
-   ×4: 68×48 (cao × rộng); ×2: 136×96.
-2. Ba kiểu đệm (và hai hình dạng) của thân SPAN, trọng số ngẫu nhiên. Độ trễ
-   không phụ thuộc giá trị trọng số; nhóm này trả lời câu hỏi "thiết bị có hỗ
-   trợ kiểu đệm này không và chậm hơn bao nhiêu" trước khi tốn tiền huấn luyện.
+Two groups:
+1. Every registry model with weights, at the input sizes:
+   ×4: 68×48 (height × width); ×2: 136×96.
+2. Three padding modes (and two shapes) of the SPAN backbone, random weights. Latency
+   does not depend on weight values; this group answers "does the device support this padding
+   mode and how much slower is it" before pre-training is paid for.
 
-Sau đó chép cả thư mục ``deploy_jetson`` sang thiết bị và chạy
-``python3 bench_trtexec.py`` ở đó.
+Then copy the whole ``deploy_jetson`` folder to the device and run
+``python3 bench_trtexec.py`` there.
 """
 from __future__ import annotations
 
@@ -37,8 +37,8 @@ def main() -> None:
     ap.add_argument("--opset", type=int, default=13)
     ap.add_argument("--skip-zoo", action="store_true")
     ap.add_argument("--variants", nargs="*", default=None,
-                    help="variant SPAN cần xuất (mặc định: năm biến thể của T6 iv); ví dụ thêm zero-c56")
-    ap.add_argument("--runs", nargs="*", default=[], help="thư mục lần chạy của train.py: xuất mô hình đã huấn luyện")
+                    help="SPAN variants to export (default: the five variants of T6 iv); e.g. add zero-c56")
+    ap.add_argument("--runs", nargs="*", default=[], help="run folders of train.py: export trained models")
     a = ap.parse_args()
     out = Path(a.out)
     index = []
@@ -49,14 +49,14 @@ def main() -> None:
             hw = INPUT_HW[spec.scale]
             try:
                 info = export_onnx(m, out / f"{name}.onnx", hw, a.opset)
-            except Exception as e:  # ví dụ toán tử không xuất được ở opset này
+            except Exception as e:  # e.g. an operator that cannot be exported at this opset
                 index.append({"name": name, "error": f"{type(e).__name__}: {str(e)[:200]}"})
-                print(f"KHÔNG xuất được {name}: {e}")
+                print(f"could NOT export {name}: {e}")
                 continue
             info.update(name=name, kind="zoo", scale=spec.scale, group=spec.group, params=count_params(m),
                         flops_g_256=count_flops(m)["flops_g"])
             index.append(info)
-            print(f"{name}: lệch ONNX so với PyTorch {info.get('max_abs_diff')}")
+            print(f"{name}: ONNX difference from PyTorch {info.get('max_abs_diff')}")
     for rd in a.runs:
         from earsr.train.finetune import load_run_model
 
@@ -68,7 +68,7 @@ def main() -> None:
         info.update(name=name, run_id=cfg["run_id"], kind="trained", scale=sc, params=count_params(m),
                     flops_g_256=count_flops(m)["flops_g"])
         index.append(info)
-        print(f"{name}: lệch ONNX so với PyTorch {info.get('max_abs_diff')}")
+        print(f"{name}: ONNX difference from PyTorch {info.get('max_abs_diff')}")
     for v in (a.variants if a.variants is not None else all_variants()):
         torch.manual_seed(0)
         m = build_span_variant(v, scale=4, deploy=False).eval().switch_to_deploy()
@@ -76,10 +76,10 @@ def main() -> None:
         info.update(name=f"spanvar_{v}", kind="variant_random_init", scale=4, params=count_params(m),
                     flops_g_256=count_flops(m)["flops_g"])
         index.append(info)
-        print(f"spanvar_{v}: toán tử {info.get('ops')}")
+        print(f"spanvar_{v}: operators {info.get('ops')}")
     with open(out / "index.json", "w") as f:
         json.dump(index, f, indent=1)
-    print(f"đã ghi {len(index)} mục vào {out}/index.json")
+    print(f"wrote {len(index)} entries to {out}/index.json")
 
 
 if __name__ == "__main__":

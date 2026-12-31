@@ -1,11 +1,11 @@
-"""Vòng huấn luyện dùng chung cho tiền huấn luyện và tinh chỉnh.
+"""Training loop shared by pre-training and fine-tuning.
 
-- Adam, lịch cosine. Có EMA của trọng số (tùy chọn). Loss do một ``Objective``
-  quyết định (mặc định L1; xem ``objectives.py``).
-- Checkpoint được chọn theo số đo trên tập validation (mặc định PSNR-Y), không
-  bao giờ theo test. Mục tiêu có GAN giữ checkpoint cuối (``select = "last"``).
-- Tiếp tục được từ checkpoint gần nhất (``last.pt``).
-- Mỗi thư mục lần chạy giữ cấu hình, mã commit, log theo bước.
+- Adam, cosine schedule. Optional EMA of the weights. The loss is decided by an ``Objective``
+  (L1 by default; see ``objectives.py``).
+- The checkpoint is chosen by a metric on the validation set (PSNR-Y by default), never
+  by the test set. Objectives with GAN keep the last checkpoint (``select = "last"``).
+- Training resumes from the latest checkpoint (``last.pt``).
+- Each run folder keeps the configuration, commit hash and step log.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ class TrainConfig:
     lr_min: float = 1e-6
     warmup_iters: int = 0
     weight_decay: float = 0.0
-    ema: float = 0.999            # 0 để tắt
+    ema: float = 0.999            # 0 to disable
     val_every: int = 1000
     save_every: int = 1000
     num_workers: int = 4
@@ -43,10 +43,10 @@ class TrainConfig:
     device: str = "cuda"
     amp: bool = False
     grad_clip: float = 0.0
-    select: str = "auto"          # auto: theo mục tiêu; max: validate() cao nhất; last: checkpoint cuối
-    log_every: int = 0            # in tiến độ mỗi N bước (0: chỉ in ở mỗi lần validation)
-    checkpoints_at: list = field(default_factory=list)   # lưu thêm ở các bước này (ví dụ 50% ngân sách)
-    extra: dict = field(default_factory=dict)             # ghi kèm: giao thức, dữ liệu, mã băm fold ...
+    select: str = "auto"          # auto: per objective; max: highest validate(); last: last checkpoint
+    log_every: int = 0            # print progress every N steps (0: only at each validation)
+    checkpoints_at: list = field(default_factory=list)   # also save at these steps (e.g. 50% of the budget)
+    extra: dict = field(default_factory=dict)             # recorded alongside: protocol, data, fold hash ...
 
 
 def set_seed(seed: int) -> None:
@@ -89,11 +89,11 @@ class EMA:
 
 
 def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=None) -> dict:
-    """Huấn luyện ``model`` (nhận và trả tensor [0, 1]).
+    """Train ``model`` (takes and returns tensors in [0, 1]).
 
-    ``validate(model) -> float``: số đo trên tập validation, càng cao càng tốt
-    (mặc định PSNR-Y). ``objective``: một ``Objective``; None là L1.
-    Trả về dict tóm tắt; checkpoint được chọn ở ``best.pt``.
+    ``validate(model) -> float``: metric on the validation set, higher is better
+    (PSNR-Y by default). ``objective``: an ``Objective``; None means L1.
+    Returns a summary dict; the selected checkpoint is ``best.pt``.
     """
     from .objectives import L1Objective
 
@@ -109,7 +109,7 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
     objective.prepare(model)
     params = objective.parameters(model)
     if not params:
-        raise RuntimeError("không có tham số nào để học")
+        raise RuntimeError("there are no parameters to train")
     n_all = sum(p.numel() for n, p in model.named_parameters() if p.requires_grad or ".eval_conv." not in n)
     n_train = sum(p.numel() for p in model.parameters() if p.requires_grad)
     opt = torch.optim.Adam(params, lr=cfg.lr, weight_decay=cfg.weight_decay)
@@ -118,7 +118,7 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
     scaler = torch.amp.GradScaler(enabled=use_amp)
     select = objective.select if cfg.select == "auto" else cfg.select
     if select not in ("max", "last"):
-        raise ValueError("select phải là auto, max hoặc last")
+        raise ValueError("select must be auto, max or last")
     step, best, best_step = 0, -float("inf"), -1
     last = run_dir / "ckpt" / "last.pt"
     if last.exists():
@@ -149,8 +149,8 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
     def eval_model() -> nn.Module:
         return ema.shadow if ema is not None else model
 
-    # Mẫu được đánh số toàn cục: bước k dùng các chỉ số [k·B, (k+1)·B). Nhờ đó
-    # huấn luyện tiếp tục đúng chỗ dừng và không lặp lại mẫu giữa các "epoch".
+    # Samples are numbered globally: step k uses indices [k·B, (k+1)·B). This way
+    # training resumes exactly where it stopped and does not repeat samples between "epochs".
     bs = cfg.batch_size
     loader = DataLoader(train_set, batch_size=bs, sampler=range(step * bs, cfg.iters * bs),
                         num_workers=cfg.num_workers, drop_last=True, pin_memory=device.startswith("cuda"),
@@ -167,12 +167,12 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
         batch = [t.to(device, non_blocking=True) for t in batch]
         ema_model = None
         if needs_ema and ema is not None:
-            ema_model = ema.shadow.eval()   # eval() gộp lại các nhánh tham số hóa theo trọng số EMA mới nhất
+            ema_model = ema.shadow.eval()   # eval() merges the reparameterisation branches from the latest EMA weights
         with torch.autocast(device_type="cuda", enabled=use_amp):
             loss, logs = objective.loss(model, batch, step, ema_model)
         if not torch.isfinite(loss):
             log_f.close()
-            raise FloatingPointError(f"loss không hữu hạn ở bước {step} ({logs}); giảm tốc độ học")
+            raise FloatingPointError(f"non-finite loss at step {step} ({logs}); reduce the learning rate")
         opt.zero_grad(set_to_none=True)
         scaler.scale(loss).backward()
         if cfg.grad_clip > 0:
@@ -190,8 +190,8 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
             terms[k] = terms.get(k, 0.0) + v
         if cfg.log_every and step % cfg.log_every == 0:
             el = time.time() - t0
-            print(f"[{cfg.run_id}] bước {step}/{cfg.iters}  loss {running / n_run:.5f}  "
-                  f"{(step - start_step) / max(el, 1e-9):.2f} bước/s", flush=True)
+            print(f"[{cfg.run_id}] step {step}/{cfg.iters}  loss {running / n_run:.5f}  "
+                  f"{(step - start_step) / max(el, 1e-9):.2f} steps/s", flush=True)
         do_val = step % cfg.val_every == 0 or step == cfg.iters
         if do_val:
             em = eval_model()
@@ -206,8 +206,8 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
                           json.dumps({k: round(x / max(1, n_run), 6) for k, x in terms.items()})])
             log_f.flush()
             rate = (step - start_step) / max(el, 1e-9)
-            print(f"[{cfg.run_id}] bước {step}/{cfg.iters}  loss {running / max(1, n_run):.5f}  val {v:.4f}  "
-                  f"(chọn: {best:.4f} ở bước {best_step})  {rate:.2f} bước/s, còn ~{(cfg.iters - step) / max(rate, 1e-9) / 60:.0f} phút",
+            print(f"[{cfg.run_id}] step {step}/{cfg.iters}  loss {running / max(1, n_run):.5f}  val {v:.4f}  "
+                  f"(selected: {best:.4f} at step {best_step})  {rate:.2f} steps/s, ~{(cfg.iters - step) / max(rate, 1e-9) / 60:.0f} min left",
                   flush=True)
             running, n_run, terms = 0.0, 0, {}
         if step in cfg.checkpoints_at:
@@ -223,16 +223,16 @@ def train(model: nn.Module, train_set, validate, cfg: TrainConfig, objective=Non
 
 
 def curve_is_flat(log_csv: str | Path, last_frac: float = 0.10, tol_db: float = 0.02) -> dict:
-    """Điều kiện 'đường học đã phẳng' của ngân sách tiền huấn luyện rút gọn:
-    ``last_frac`` số bước cuối thêm dưới ``tol_db`` dB trên validation."""
+    """The "learning curve is flat" condition for a shortened pre-training budget:
+    the last ``last_frac`` of the steps add less than ``tol_db`` dB on validation."""
     import pandas as pd
 
     d = pd.read_csv(log_csv).dropna(subset=["val_psnr_y"])
     if len(d) < 3:
-        return {"flat": False, "reason": "quá ít điểm validation"}
+        return {"flat": False, "reason": "too few validation points"}
     end = d.step.max()
     before = d[d.step <= end * (1 - last_frac)]
     if before.empty:
-        return {"flat": False, "reason": "không có điểm trước đoạn cuối"}
+        return {"flat": False, "reason": "no point before the final part"}
     gain = float(d.val_psnr_y.iloc[-1] - before.val_psnr_y.iloc[-1])
     return {"flat": gain < tol_db, "gain_db": gain, "last_frac": last_frac, "tol_db": tol_db}

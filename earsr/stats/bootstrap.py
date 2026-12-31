@@ -1,8 +1,8 @@
-"""Bootstrap theo cụm (người) cho số đo theo từng ảnh.
+"""Cluster (subject) bootstrap for per-image metrics.
 
-Đơn vị lấy mẫu lại là người, không phải ảnh, vì các ảnh của cùng một người
-không độc lập. Mọi tiêu chí đạt được phát biểu bằng khoảng tin cậy
-của chênh lệch ghép cặp tính ở đây.
+The resampling unit is the subject, not the image, because images of one subject are
+not independent. Every success criterion is stated through the confidence interval
+of the paired difference computed here.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ class Estimate:
     point: float
     lo: float
     hi: float
-    p: float          # p hai phía theo bootstrap, cho giả thuyết "bằng 0"
+    p: float          # two-sided bootstrap p for the hypothesis "equal to 0"
     n_clusters: int
     n_obs: int
 
@@ -29,7 +29,7 @@ class Estimate:
 
 
 def _cluster_sums(values: np.ndarray, clusters: np.ndarray):
-    """Tổng và số quan sát theo cụm; trả về (uniq, sums[k, ...], counts[k])."""
+    """Sums and counts per cluster; returns (uniq, sums[k, ...], counts[k])."""
     uniq, inv = np.unique(clusters, return_inverse=True)
     k = len(uniq)
     v = np.asarray(values, dtype=np.float64)
@@ -52,7 +52,7 @@ def _summ(point: float, boots: np.ndarray, alpha: float, k: int, n: int) -> Esti
 
 
 def mean_ci(values, clusters, n_boot: int = 2000, alpha: float = 0.05, seed: int = 0) -> Estimate:
-    """Trung bình theo ảnh, khoảng tin cậy bootstrap theo cụm."""
+    """Per-image mean with a cluster bootstrap confidence interval."""
     values, clusters = np.asarray(values, float), np.asarray(clusters)
     ok = np.isfinite(values)
     values, clusters = values[ok], clusters[ok]
@@ -64,15 +64,15 @@ def mean_ci(values, clusters, n_boot: int = 2000, alpha: float = 0.05, seed: int
 
 def paired_diff(a, b, clusters, relative: bool = False, n_boot: int = 2000, alpha: float = 0.05,
                 seed: int = 0) -> Estimate:
-    """Chênh lệch ghép cặp theo từng ảnh giữa hai phương pháp, a trừ b.
+    """Per-image paired difference between two methods, a minus b.
 
-    relative=False: trung bình của (a - b).
-    relative=True : (mean a - mean b) / mean b, dùng cho các tiêu chí "giảm ít
-    nhất x%". Tỉ số được tính lại trong từng lần lấy mẫu.
+    relative=False: mean of (a - b).
+    relative=True : (mean a - mean b) / mean b, for criteria of the form "reduce by at
+    least x%". The ratio is recomputed in every resample.
     """
     a, b, clusters = np.asarray(a, float), np.asarray(b, float), np.asarray(clusters)
     if a.shape != b.shape:
-        raise ValueError("a và b phải cùng số ảnh, cùng thứ tự")
+        raise ValueError("a and b must have the same number of images in the same order")
     ok = np.isfinite(a) & np.isfinite(b)
     a, b, clusters = a[ok], b[ok], clusters[ok]
     _, sums, counts = _cluster_sums(np.stack([a, b], 1), clusters)
@@ -89,11 +89,11 @@ def paired_diff(a, b, clusters, relative: bool = False, n_boot: int = 2000, alph
 
 def interaction(a1, b1, c1, a2, b2, c2, n_boot: int = 2000, alpha: float = 0.05, seed: int = 0,
                 same_clusters: bool = True) -> Estimate:
-    """Phép thử tương tác: (a1 - b1) trừ (a2 - b2).
+    """Interaction test: (a1 - b1) minus (a2 - b2).
 
-    Ví dụ N5b (c): phần hơn của biến thể ở ảnh vào 36 px trừ phần hơn của nó ở
-    ảnh vào lớn. ``same_clusters``: hai điều kiện dùng cùng tập người (lấy mẫu
-    lại chung); nếu không, hai tập được lấy mẫu lại độc lập.
+    Example, N5b (c): the gain of a variant on 36 px inputs minus its gain on
+    large inputs. ``same_clusters``: both conditions use the same subjects (resampled
+    together); otherwise the two sets are resampled independently.
     """
     a1, b1, c1 = np.asarray(a1, float), np.asarray(b1, float), np.asarray(c1)
     a2, b2, c2 = np.asarray(a2, float), np.asarray(b2, float), np.asarray(c2)
@@ -102,7 +102,7 @@ def interaction(a1, b1, c1, a2, b2, c2, n_boot: int = 2000, alpha: float = 0.05,
     point = (a1 - b1).mean() - (a2 - b2).mean()
     if same_clusters:
         if list(u1) != list(u2):
-            raise ValueError("same_clusters=True nhưng hai điều kiện có tập cụm khác nhau")
+            raise ValueError("same_clusters=True but the two conditions have different sets of clusters")
         idx1 = idx2 = _boot_indices(len(u1), n_boot, seed)
     else:
         idx1 = _boot_indices(len(u1), n_boot, seed)

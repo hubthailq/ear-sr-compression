@@ -87,5 +87,5 @@
  "n_jpeg_tables": 621,
  "jpeg_q_median": 75.0,
  "noise_sigma_median": 2.1859960448632236,
- "limitation": "\u0111\u1ed9 m\u1edd ch\u1ec9 kh\u1edbp theo ph\u00e2n b\u1ed1 \u0111\u1ed9 n\u00e9t; nhi\u1ec5u l\u00e0 c\u1eadn d\u01b0\u1edbi v\u00ec \u0111\u00e3 qua n\u00e9n"
+ "limitation": "blur is matched only through the sharpness distribution; noise is a lower bound because of compression"
 }

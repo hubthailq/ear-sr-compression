@@ -1,6 +1,6 @@
-# Nguồn: https://github.com/Amazingren/NTIRE2024_ESR (models/team24_smfan.py), SMFANet
-# Giấy phép gốc: MIT. File được chép nguyên văn, chỉ bỏ đoạn chạy thử ở cuối file
-# (và các dòng import ngoài nếu có ghi chú bên dưới).
+# Source: https://github.com/Amazingren/NTIRE2024_ESR (models/team24_smfan.py), SMFANet
+# Original licence: MIT. The file is copied verbatim, with only the test snippet at the end removed
+# (and external imports, where noted below).
 
 import torch
 import torch.nn as nn

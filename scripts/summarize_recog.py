@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Tổng hợp kết quả của recog_eval.py: rank-1, rank-5, EER, TAR ở FAR 1% theo nhánh, và chênh lệch ghép cặp.
+"""Summarise the results of recog_eval.py: rank-1, rank-5, EER, TAR at FAR 1% per arm, and paired differences.
 
   python scripts/summarize_recog.py --in results/recog/resnet18 --out results/recog/resnet18_summary
 
-Các lần chạy cùng thân, cùng kiểu suy giảm huấn luyện (khác fold) được gộp thành một nhánh: với rank-1 lấy trung bình
-độ đúng của các mô hình theo từng ảnh dò; với EER và TAR tính riêng từng mô hình rồi lấy trung bình. Mọi khoảng tin
-cậy là bootstrap theo người (đơn vị lấy mẫu lại là người của ảnh dò; mẫu đăng ký giữ nguyên).
+Runs with the same backbone and training degradation (different folds) are pooled into one arm: for rank-1 the
+correctness of the models is averaged per probe; EER and TAR are computed per model and then averaged. All confidence
+intervals are subject bootstraps (the resampling unit is the probe subject; the enrolled templates stay fixed).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ LISTS = ("scan.csv", "probes.csv", "refs.csv", "gallery.csv")
 
 
 def load_arms(folder: Path) -> dict:
-    """nhánh -> danh sách mô hình; mỗi mô hình là dict(df, scores)."""
+    """arm -> list of models; each model is dict(df, scores)."""
     arms = {}
     for f in sorted(folder.glob("*.csv")):
         if f.name in LISTS:
@@ -42,7 +42,7 @@ def arm_stats(models: list[dict], subjects: list[str], n_boot: int) -> dict:
     df = models[0]["df"]
     for m in models[1:]:
         if not m["df"]["subject"].equals(df["subject"]):
-            raise ValueError(f"{m['name']}: danh sách ảnh dò khác các mô hình cùng nhánh")
+            raise ValueError(f"{m['name']}: probe list differs from the other models of the arm")
     clusters = df["subject"].to_numpy()
     col = np.searchsorted(np.array(subjects), clusters)
     hit1 = np.mean([(m["df"]["rank"] == 1).to_numpy(float) for m in models], axis=0)
@@ -60,12 +60,12 @@ def arm_stats(models: list[dict], subjects: list[str], n_boot: int) -> dict:
                                                               for i in range(k)])), n_boot)}
 
 
-QUALITY_GROUPS = (("low", 70, 80), ("high", 90, 100))   # hai đỉnh của ảnh tai nhỏ thật: quanh mức 75, và mức 93
+QUALITY_GROUPS = (("low", 70, 80), ("high", 90, 100))   # the two peaks of real small ear images: around 75, and 93
 
 
 def by_quality(inp: Path, st: dict, n_boot: int) -> list[dict]:
-    """Rank-1 theo mức nén JPEG của chính file ảnh dò, và chênh lệch ghép cặp so với bicubic trong từng nhóm.
-    Trả về danh sách rỗng nếu probes.csv không có cột jpeg_q (bộ ảnh PNG, hoặc kết quả sinh bằng mã cũ)."""
+    """Rank-1 by the JPEG level of the probe file, and the paired difference from bicubic in each group.
+    Returns an empty list if probes.csv has no jpeg_q column (a PNG set, or results made by older code)."""
     f = inp / "probes.csv"
     if not f.exists():
         return []
@@ -80,7 +80,7 @@ def by_quality(inp: Path, st: dict, n_boot: int) -> list[dict]:
         cl = pr.subject.to_numpy()[m]
         for arm, s in st.items():
             if arm == "ref_large" or s["n_probe"] != len(pr):
-                continue                      # ref_large dùng danh sách ảnh dò khác (refs.csv)
+                continue                      # ref_large uses a different probe list (refs.csv)
             e = mean_ci(s["hit1"][m], cl, n_boot)
             d = paired_diff(s["hit1"][m], st["bicubic"]["hit1"][m], cl, n_boot=n_boot)
             rows.append({"arm": arm, "group": name, "q_lo": lo, "q_hi": hi, "n_probe": int(m.sum()),
@@ -131,10 +131,10 @@ def main(argv=None) -> None:
                           "d_rank1_hi": 100 * d1.hi, "d_rank1_p": d1.p, "d_eer": 100 * de["point"],
                           "d_eer_lo": 100 * de["lo"], "d_eer_hi": 100 * de["hi"]})
     pd.DataFrame(pairs).to_csv(out / "paired.csv", index=False)
-    lines = [f"# Nhận dạng tai trên ảnh nhỏ thật ({meta.get('root', '')}; {', '.join(meta['role'])}): {len(meta['subjects'])} người, "
-             f"{meta['n_probe']} ảnh dò, {meta['n_gallery']} ảnh đăng ký", "",
-             f"Mạng nhận dạng: `{meta['recognizer']}`. Khoảng tin cậy 95%, bootstrap theo người. Đơn vị: %.", "",
-             "| Nhánh | Số mô hình | Rank-1 | Rank-5 | EER | TAR ở FAR 1% |", "|---|---|---|---|---|---|"]
+    lines = [f"# Ear identification on real small images ({meta.get('root', '')}; {', '.join(meta['role'])}): {len(meta['subjects'])} subjects, "
+             f"{meta['n_probe']} probes, {meta['n_gallery']} enrolment images", "",
+             f"Recogniser: `{meta['recognizer']}`. 95% confidence intervals, subject bootstrap. Unit: %.", "",
+             "| Arm | Models | Rank-1 | Rank-5 | EER | TAR at FAR 1% |", "|---|---|---|---|---|---|"]
     for r in summ.to_dict("records"):
         lines.append(f"| {r['arm']} | {r['n_models']} | {r['rank1']:.2f} [{r['rank1_lo']:.2f}; {r['rank1_hi']:.2f}] | "
                      f"{r['rank5']:.2f} | {r['eer']:.2f} [{r['eer_lo']:.2f}; {r['eer_hi']:.2f}] | {r['tar_far1']:.2f} |")
@@ -142,8 +142,8 @@ def main(argv=None) -> None:
         sub = [p for p in pairs if p["minus"] == base]
         if not sub:
             continue
-        lines += ["", f"## Chênh lệch ghép cặp so với `{base}` (điểm phần trăm; dấu * là khoảng tin cậy không chứa 0)", "",
-                  "| Nhánh | Rank-1 | EER |", "|---|---|---|"]
+        lines += ["", f"## Paired difference from `{base}` (percentage points; * marks an interval that excludes 0)", "",
+                  "| Arm | Rank-1 | EER |", "|---|---|---|"]
         for p in sorted(sub, key=lambda p: -p["d_rank1"]):
             s1 = "*" if p["d_rank1_lo"] * p["d_rank1_hi"] > 0 else ""
             s2 = "*" if p["d_eer_lo"] * p["d_eer_hi"] > 0 else ""
@@ -156,8 +156,8 @@ def main(argv=None) -> None:
             sub = sorted((r for r in bq if r["group"] == name), key=lambda r: -r["rank1"])
             if not sub:
                 continue
-            lines += ["", f"## Ảnh dò có mức nén JPEG của file từ {lo} đến {hi}: {sub[0]['n_probe']} ảnh, "
-                      f"{sub[0]['n_subjects']} người", "", "| Nhánh | Rank-1 | So với bicubic |", "|---|---|---|"]
+            lines += ["", f"## Probes whose file has a JPEG level from {lo} to {hi}: {sub[0]['n_probe']} images, "
+                      f"{sub[0]['n_subjects']} subjects", "", "| Arm | Rank-1 | vs bicubic |", "|---|---|---|"]
             for r in sub:
                 star = "*" if r["d_bic_lo"] * r["d_bic_hi"] > 0 else ""
                 lines.append(f"| {r['arm']} | {r['rank1']:.2f} | {r['d_bic']:+.2f} [{r['d_bic_lo']:+.2f}; {r['d_bic_hi']:+.2f}]{star} |")

@@ -1,28 +1,28 @@
 #!/usr/bin/env python3
-"""Phép thử khả thi của luật chọn lúc chạy: với mỗi ảnh vào đã nén, chọn giữa
-bicubic và một mô hình công bố học bằng bicubic, chỉ dựa trên thông tin có lúc chạy (mức JPEG đọc từ file và một thống kê
-độ sắc nét của chính ảnh nhỏ), không dùng ảnh gốc.
+"""Feasibility test of a run-time selection rule: for each compressed input, choose between
+bicubic and a published bicubic-trained model using only run-time information (the JPEG level read from the file and a
+sharpness statistic of the small image itself), without the original image.
 
-Các luật so sánh (chọn tham số trên tập hiệu chỉnh, thử trên tập giữ riêng):
-  model   luôn dùng mô hình công bố
-  bicubic luôn dùng bicubic
-  jpeg    chỉ dựa trên mức JPEG: với mỗi mức, chọn bên có PSNR trung bình cao hơn trên tập hiệu chỉnh
-  ratio   ước lượng tỉ số E_c/E_i: E_c theo mức JPEG (trung bình trên tập hiệu chỉnh), E_i từ sai số tự nội suy của ảnh
-          nhỏ (log E_i hồi quy tuyến tính theo log của thống kê đó); dùng mô hình khi tỉ số ước lượng dưới một ngưỡng chung
-  qc      theo từng mức JPEG, một ngưỡng riêng trên thống kê độ sắc nét
-  oracle  biết trước bên nào tốt hơn cho từng ảnh (giới hạn trên)
+Compared rules (parameters chosen on a calibration set, tested on a held-out set):
+  model   always use the published model
+  bicubic always use bicubic
+  jpeg    JPEG level only: for each level, pick the side with the higher mean PSNR on the calibration set
+  ratio   estimate the ratio E_c/E_i: E_c from the JPEG level (mean over the calibration set), E_i from the self-interpolation
+          error of the small image (log E_i regressed linearly on the log of that statistic); use the model when the estimated ratio is below a common threshold
+  qc      for each JPEG level, its own threshold on the sharpness statistic
+  oracle  knows which side is better for each image (upper bound)
 
-Thống kê độ sắc nét ("sai số tự nội suy"): MSE trên kênh Y giữa ảnh nhỏ và ảnh nhỏ thu nhỏ ×0,5 rồi phóng lại ×2 bằng
-bicubic. Ảnh gốc chỉ dùng để chấm (PSNR đã có trong results/t2*) và để hiệu chỉnh.
+Sharpness statistic ("self-interpolation error"): MSE on the Y channel between the small image and the small image downscaled ×0.5 and upscaled ×2 with
+bicubic. Original images are used only for scoring (PSNR already in results/t2*) and for calibration.
 
-Tập hiệu chỉnh: người của fold 2, 3, 4 (AMI) và ảnh 0801 đến 0850 (DIV2K). Tập thử: người của fold 1, 5 (AMI), ảnh 0851 đến
-0900 (DIV2K), và toàn bộ EarVN1.0, AWEx (không dùng để hiệu chỉnh). Ba kịch bản hiệu chỉnh: trên AMI, trên DIV2K, trên cả
-hai. Tiêu chí chốt trước: luật dùng độ sắc nét có ích nếu hơn luật chỉ dựa trên mức JPEG một cách có ý nghĩa (khoảng tin
-cậy 95%, bootstrap theo người) trên các tập thử.
+Calibration set: subjects of folds 2, 3, 4 (AMI) and images 0801 to 0850 (DIV2K). Test sets: subjects of folds 1, 5 (AMI), images 0851 to
+0900 (DIV2K), and all of EarVN1.0 and AWEx (not used for calibration). Three calibration scenarios: on AMI, on DIV2K, on
+both. Criterion fixed in advance: a rule using sharpness is useful if it beats the JPEG-level-only rule significantly (95% confidence
+interval, bootstrap over subjects) on the test sets.
 
-Cần ảnh nhỏ trong data/bench (dựng lại được bằng build_benchmark.py, build_wild.py và build_lr_set).
+Needs the small images in data/bench (rebuild with build_benchmark.py, build_wild.py and build_lr_set).
 
-  python3 scripts/analyze_selector.py                    # mô hình span_ch48; ghi results/selector/
+  python3 scripts/analyze_selector.py                    # model span_ch48; writes results/selector/
   python3 scripts/analyze_selector.py --model rrdb_psnr
 """
 from __future__ import annotations
@@ -43,7 +43,7 @@ from earsr.data.resize import imresize  # noqa: E402
 from earsr.io import imread_rgb  # noqa: E402
 from earsr.stats.bootstrap import paired_diff  # noqa: E402
 
-SETS = {  # tên: (thư mục kết quả, thư mục benchmark, các cỡ, các kiểu ảnh vào)
+SETS = {  # name: (result folder, benchmark folder, sizes, input kinds)
     "AMI": ("t2", "ami", (96, 144), ("bic", "bicjpeg93", "bicjpeg85", "bicjpeg75", "bicjpeg60")),
     "DIV2K": ("t2_div2k", "div2k", (96, 144, 192), ("bic", "bicjpeg93", "bicjpeg85", "bicjpeg75", "bicjpeg60")),
     "EarVN1.0": ("t2_earvn", "earvn", (96,), ("bic", "bicjpeg93", "bicjpeg75")),
@@ -61,7 +61,7 @@ def y_of(rgb: np.ndarray) -> np.ndarray:
 
 
 def self_interp(lr: np.ndarray) -> float:
-    """MSE kênh Y giữa ảnh nhỏ và bản thu nhỏ ×0,5 rồi phóng ×2 của nó (cắt về cỡ chẵn)."""
+    """Y-channel MSE between the small image and its ×0.5 downscaled, ×2 upscaled version (cropped to even size)."""
     h, w = lr.shape[0] // 2 * 2, lr.shape[1] // 2 * 2
     x = lr[:h, :w]
     back = imresize(imresize(x, 0.5), 2.0)
@@ -76,7 +76,7 @@ def load(res: Path, bench: Path, model: str) -> pd.DataFrame:
             for k in kinds:
                 fb, fm = res / rdir / f"bicubic__hr{t}_x4_{k}.csv", res / rdir / f"{model}__hr{t}_x4_{k}.csv"
                 if not (fb.is_file() and fm.is_file()):
-                    print(f"bỏ qua {name} {t} {k}: thiếu {fb.name if not fb.is_file() else fm.name}")
+                    print(f"skipping {name} {t} {k}: missing {fb.name if not fb.is_file() else fm.name}")
                     continue
                 b = pd.read_csv(fb, dtype={"subject": str, "view": str}).set_index("key")
                 m = pd.read_csv(fm, dtype={"subject": str, "view": str}).set_index("key")
@@ -98,7 +98,7 @@ def load(res: Path, bench: Path, model: str) -> pd.DataFrame:
 
 
 def split(d: pd.DataFrame, folds_path: Path) -> pd.Series:
-    """'dev' (hiệu chỉnh) hay 'test' cho từng dòng."""
+    """'dev' (calibration) or 'test' for each row."""
     fj = json.loads(folds_path.read_text())["folds"]
     dev_ami = {s for f in ("2", "3", "4") for s in fj[f]["test"]}
     sub = d.subject.str.split(":", n=1).str[1]
@@ -108,21 +108,21 @@ def split(d: pd.DataFrame, folds_path: Path) -> pd.Series:
 
 
 def best_threshold(x: np.ndarray, d: np.ndarray, below: bool) -> float:
-    """Ngưỡng trên x làm tổng chênh lệch d lớn nhất khi chọn mô hình với x < ngưỡng (below) hoặc x > ngưỡng."""
+    """Threshold on x that maximises the total difference d when the model is chosen for x < threshold (below) or x > threshold."""
     o = np.argsort(x)
     xs, ds = x[o], d[o]
-    cs = np.concatenate([[0.0], np.cumsum(ds)])          # cs[i]: tổng d của i phần tử có x nhỏ nhất
+    cs = np.concatenate([[0.0], np.cumsum(ds)])          # cs[i]: sum of d over the i elements with the smallest x
     gains = cs if below else cs[-1] - cs
     cuts = np.concatenate([[-np.inf], (xs[:-1] + xs[1:]) / 2, [np.inf]])
     return float(cuts[int(np.argmax(gains))])
 
 
 class Rules:
-    """Các luật chọn, hiệu chỉnh trên ``cal``."""
+    """The selection rules, calibrated on ``cal``."""
 
     def __init__(self, cal: pd.DataFrame):
-        self.q_pick = cal.groupby("q").d.mean().gt(0).to_dict()            # True: dùng mô hình ở mức này
-        # E_i từ sai số tự nội suy (ảnh sạch của tập hiệu chỉnh), E_c theo mức JPEG
+        self.q_pick = cal.groupby("q").d.mean().gt(0).to_dict()            # True: use the model at this level
+        # E_i from the self-interpolation error (clean images of the calibration set), E_c from the JPEG level
         c = cal[cal.kind == "bic"]
         self.b, self.a = np.polyfit(np.log(c.s_self), np.log(c.E_i), 1)
         self.ec = cal.groupby("q").E_c.mean().to_dict()
@@ -143,7 +143,7 @@ class Rules:
         return ec / self.ei_hat(d)
 
     def choose(self, d: pd.DataFrame, rule: str) -> np.ndarray:
-        """True: dùng mô hình."""
+        """True: use the model."""
         if rule == "model":
             return np.ones(len(d), bool)
         if rule == "bicubic":
@@ -193,18 +193,18 @@ def main(argv=None) -> None:
     ap.add_argument("--bench", default="data/bench")
     ap.add_argument("--folds", default="splits/ami_5fold.json")
     ap.add_argument("--model", default="span_ch48")
-    ap.add_argument("--out", default=None, help="mặc định: <results>/selector")
+    ap.add_argument("--out", default=None, help="default: <results>/selector")
     a = ap.parse_args(argv)
     out = Path(a.out) if a.out else Path(a.results) / "selector"
     out.mkdir(parents=True, exist_ok=True)
     d = load(Path(a.results), Path(a.bench), a.model)
     d["split"] = split(d, Path(a.folds))
     d.to_csv(out / f"per_image_{a.model}.csv", index=False)
-    md = [f"# Phép thử luật chọn lúc chạy: bicubic hay `{a.model}` (PSNR-Y, dB)", "",
-          f"{len(d)} quyết định (ảnh × cỡ × mức nén). Dấu * là khoảng tin cậy 95% không chứa 0 (bootstrap theo người).", ""]
+    md = [f"# Run-time selection rule: bicubic or `{a.model}` (PSNR-Y, dB)", "",
+          f"{len(d)} decisions (image × size × JPEG level). An asterisk marks a 95% confidence interval that excludes 0 (bootstrap over subjects).", ""]
 
-    # 1. thống kê độ sắc nét ước lượng E_i tốt tới đâu (trong từng bộ, ảnh sạch)
-    md += ["## 1. Sai số tự nội suy của ảnh nhỏ so với E_i thật", "", "| Bộ | Spearman (s_self, E_i) | Spearman (r̂, tỉ số thật), ảnh có nén |", "|---|---|---|"]
+    # 1. how well the sharpness statistic estimates E_i (within each set, clean images)
+    md += ["## 1. Self-interpolation error of the small image against the true E_i", "", "| Set | Spearman (s_self, E_i) | Spearman (r̂, true ratio), compressed images |", "|---|---|---|"]
     allr = Rules(d[d.split == "dev"])
     keep = {"model": a.model, "corr": {}, "scenarios": {}}
     for ds, g in d.groupby("dataset"):
@@ -215,10 +215,10 @@ def main(argv=None) -> None:
         md.append(f"| {ds} | {rho_i:.2f} | {rho_r:.2f} |")
     md.append("")
 
-    # 2. ba kịch bản hiệu chỉnh
+    # 2. three calibration scenarios
     summ = []
-    for scen, cal_sets in (("hiệu chỉnh trên AMI", ("AMI",)), ("hiệu chỉnh trên DIV2K", ("DIV2K",)),
-                           ("hiệu chỉnh trên AMI và DIV2K", ("AMI", "DIV2K"))):
+    for scen, cal_sets in (("calibrated on AMI", ("AMI",)), ("calibrated on DIV2K", ("DIV2K",)),
+                           ("calibrated on AMI and DIV2K", ("AMI", "DIV2K"))):
         cal = d[(d.split == "dev") & d.dataset.isin(cal_sets)]
         test = d[d.split == "test"].reset_index(drop=True)
         R = Rules(cal)
@@ -229,15 +229,15 @@ def main(argv=None) -> None:
         tab.insert(0, "scenario", scen)
         summ.append(tab)
         md += [f"## 2. {scen}", "",
-               f"Luật jpeg chọn mô hình ở các mức: {sorted(q for q, v in R.q_pick.items() if v)}; luật ratio: ngưỡng "
+               f"The jpeg rule picks the model at levels: {sorted(q for q, v in R.q_pick.items() if v)}; ratio rule: threshold "
                f"r̂ < {R.tau:.3f}.", "",
-               "| Bộ thử | jpeg so với luôn mô hình | ratio so với luôn mô hình | qc so với luôn mô hình | "
-               "**ratio so với jpeg** | **qc so với jpeg** | oracle so với jpeg |", "|---|---|---|---|---|---|---|"]
+               "| Test set | jpeg vs always model | ratio vs always model | qc vs always model | "
+               "**ratio vs jpeg** | **qc vs jpeg** | oracle vs jpeg |", "|---|---|---|---|---|---|---|"]
         for ds, c in comp.items():
             md.append(f"| {ds} | " + " | ".join(fmt(c[k]) for k in ("jpeg-model", "ratio-model", "qc-model",
                                                                     "ratio-jpeg", "qc-jpeg", "oracle-jpeg")) + " |")
-        md += ["", "PSNR trung bình theo mức nén (tập thử):", "",
-               "| Bộ | mức | n | luôn mô hình | luôn bicubic | jpeg | ratio | qc | oracle | tỉ lệ dùng mô hình (jpeg / ratio / qc) |",
+        md += ["", "Mean PSNR by JPEG level (test set):", "",
+               "| Set | level | n | always model | always bicubic | jpeg | ratio | qc | oracle | share using the model (jpeg / ratio / qc) |",
                "|---|---|---|---|---|---|---|---|---|---|"]
         for r in tab.to_dict("records"):
             md.append(f"| {r['dataset']} | {r['q']} | {r['n']} | {r['model']:.2f} | {r['bicubic']:.2f} | {r['jpeg']:.2f} | "

@@ -1,13 +1,13 @@
-"""Độ lệch điểm mốc, sàn nhiễu của bộ dò, và hộp bao vùng tai (mục 1.9).
+"""Landmark error, detector noise floor, and ear bounding box.
 
-Độ lệch điểm mốc của một ảnh SR = trung bình theo điểm của khoảng cách giữa
-điểm mốc dò trên ảnh SR và trên ảnh đáp án, chia cho đường chéo hộp bao điểm
-mốc trên ảnh đáp án. Bộ dò chạy trên ảnh đã đưa về cỡ ``input_hw`` bằng hàm
-thu phóng chung của project.
+The landmark error of an SR image is the mean distance over points between the
+landmarks detected on the SR image and on the ground truth, divided by the diagonal of the
+ground-truth landmark bounding box. The detector runs on images brought to ``input_hw`` with the
+common resizing function of the project.
 
-Sàn nhiễu = độ lệch giữa ảnh đáp án và chính nó sau một nhiễu nhẹ (nhiễu Gauss
-σ = 2/255; nén JPEG mức 90). Thước đo chỉ dùng được ở một cỡ ảnh nếu độ lệch
-của thân tinh chỉnh ít nhất gấp 2 lần sàn này.
+Noise floor = error between the ground truth and itself after a slight disturbance (Gaussian noise
+σ = 2/255; JPEG at quality 90). The measure is usable at an image size only if the error of the
+fine-tuned backbone is at least twice this floor.
 """
 from __future__ import annotations
 
@@ -45,13 +45,13 @@ class LandmarkScorer:
 
     @torch.no_grad()
     def points(self, img: np.ndarray) -> np.ndarray:
-        """Điểm mốc (K, 2) dạng (x, y) theo toạ độ điểm ảnh của ``img``."""
+        """(K, 2) landmarks as (x, y) in the pixel coordinates of ``img``."""
         h, w = img.shape[:2]
         ih, iw = self.input_hw
         x = img if (h, w) == (ih, iw) else imresize(img, out_size=(ih, iw))
         t = torch.from_numpy(np.ascontiguousarray(x)).permute(2, 0, 1).float().div(255).unsqueeze(0).to(self.device)
         p = self.net.predict(t)[0].float().cpu().numpy()
-        # về toạ độ ảnh gốc (quy ước tâm điểm ảnh)
+        # back to original image coordinates (pixel-centre convention)
         return np.stack([(p[:, 0] + 0.5) * w / iw - 0.5, (p[:, 1] + 0.5) * h / ih - 0.5], 1)
 
     @staticmethod
@@ -70,8 +70,8 @@ class LandmarkScorer:
                 "lm_floor_jpeg": self._dev(self.points(ops.jpeg(hr, 90)), ref)}
 
     def box(self, hr: np.ndarray, margin: float = 0.10) -> tuple[float, float, float, float]:
-        """Hộp bao vùng tai (trên, trái, dưới, phải) theo TỈ LỆ của ảnh, nới ``margin``
-        mỗi phía, cắt về [0, 1]. Lưu theo tỉ lệ để dùng được cho mọi cỡ ảnh."""
+        """Ear bounding box (top, left, bottom, right) as FRACTIONS of the image, enlarged by ``margin``
+        on each side and clipped to [0, 1]. Stored as fractions so that it serves every image size."""
         p = self.points(hr)
         h, w = hr.shape[:2]
         x0, y0 = p.min(0)
@@ -81,7 +81,7 @@ class LandmarkScorer:
         return c((y0 - my) / h), c((x0 - mx) / w), c((y1 + my + 1) / h), c((x1 + mx + 1) / w)
 
     def metric_fn(self, floors: bool = True):
-        """Hàm ``f(sr, hr, row) -> dict`` cho ``evaluate_on_bench(extra_metrics=...)``."""
+        """Function ``f(sr, hr, row) -> dict`` for ``evaluate_on_bench(extra_metrics=...)``."""
         def f(sr, hr, row):
             ref = self.points(hr)
             out = {"lm_dev": self._dev(self.points(sr), ref)}

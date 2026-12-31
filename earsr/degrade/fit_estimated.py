@@ -1,20 +1,20 @@
-"""N2: ước lượng tham số suy giảm từ ảnh nhỏ thật (EarVN1.0).
+"""N2: estimate degradation parameters from real small images (EarVN1.0).
 
-File này chỉ dùng numpy, OpenCV và Pillow (không cần torch), để chạy được ở
-nơi có dữ liệu thô.
+This file uses only numpy, OpenCV and Pillow (no torch), so that it runs wherever
+the raw data are.
 
-Ba thứ được ước lượng:
-1. Mức nén JPEG: đọc bảng lượng tử trong file, suy ra mức chất lượng theo công
-   thức của libjpeg. Chắc chắn nhất trong ba thứ.
-2. Mức nhiễu: phương pháp Immerkaer (1996) trên phần dư tần cao. Nén JPEG đã
-   xóa bớt nhiễu, nên đây là cận dưới của nhiễu trước khi nén.
-3. Độ mờ: không ước lượng được nhân mờ từ ảnh nhỏ đã nén. Thay vào đó, chọn
-   dải sigma sao cho phân bố độ nét của ảnh mô phỏng (từ ảnh lớn của chính bộ
-   dữ liệu) gần phân bố độ nét của ảnh nhỏ thật nhất (khoảng cách
-   Kolmogorov-Smirnov). Bài phải nói rõ giới hạn này.
+Three things are estimated:
+1. JPEG level: read the quantisation table of the file and derive the quality with the
+   libjpeg formula. The most reliable of the three.
+2. Noise level: the Immerkaer (1996) method on the high-frequency residual. JPEG compression
+   has already removed some noise, so this is a lower bound of the noise before compression.
+3. Blur: the blur kernel cannot be estimated from small compressed images. Instead, the sigma
+   range is chosen so that the sharpness distribution of simulated images (from large images of
+   the same dataset) is closest to that of the real small images (Kolmogorov-Smirnov
+   distance). This limitation must be stated.
 
-Tham số được chốt một lần, trước mọi lần huấn luyện, và chỉ từ nhóm người dành
-cho việc khớp.
+The parameters are fixed once, before any training, and only from the subjects set aside
+for fitting.
 """
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-# bảng lượng tử độ chói chuẩn của JPEG (Annex K), thứ tự hàng
+# standard JPEG luminance quantisation table (Annex K), in row order
 _STD_LUMA = np.array([
     16, 11, 10, 16, 24, 40, 51, 61, 12, 12, 14, 19, 26, 58, 60, 55,
     14, 13, 16, 24, 40, 57, 69, 56, 14, 17, 22, 29, 51, 87, 80, 62,
@@ -38,8 +38,8 @@ def _table_for_quality(q: int) -> np.ndarray:
 
 
 def jpeg_quality_from_file(path: str | Path) -> int | None:
-    """Mức chất lượng libjpeg (1..100) khớp nhất với bảng lượng tử độ chói của file.
-    Trả về None nếu file không phải JPEG hoặc không có bảng."""
+    """libjpeg quality (1..100) that best matches the luminance quantisation table of the file.
+    Returns None if the file is not a JPEG or has no table."""
     from PIL import Image
 
     try:
@@ -59,7 +59,7 @@ def jpeg_quality_from_file(path: str | Path) -> int | None:
 
 
 def noise_sigma_immerkaer(gray: np.ndarray) -> float:
-    """Ước lượng độ lệch chuẩn nhiễu (thang 0..255) theo Immerkaer."""
+    """Noise standard deviation (0..255 scale) after Immerkaer."""
     g = gray.astype(np.float64)
     if min(g.shape) < 3:
         return float("nan")
@@ -69,7 +69,7 @@ def noise_sigma_immerkaer(gray: np.ndarray) -> float:
 
 
 def sharpness(gray: np.ndarray) -> float:
-    """Độ nét không phụ thuộc độ tương phản: năng lượng Laplace chia phương sai."""
+    """Contrast-independent sharpness: Laplacian energy divided by variance."""
     g = gray.astype(np.float64)
     v = g.var()
     if v < 1e-6:
@@ -88,10 +88,10 @@ def fit(real_small: list, large: list, scale: int = 4, target_short: tuple[int, 
         blur_candidates=((0.0, 0.0), (0.0, 0.3), (0.0, 0.6), (0.2, 0.6), (0.2, 1.0), (0.2, 1.5), (0.5, 1.5),
                          (0.5, 2.0), (1.0, 2.5), (1.0, 3.0)),
         seed: int = 0, max_images: int = 2000) -> dict:
-    """Trả về dict tham số theo dạng ``DegradeParams`` cùng số liệu chẩn đoán.
+    """Returns a dict of parameters in the ``DegradeParams`` format, with diagnostics.
 
-    real_small: đường dẫn ảnh nhỏ thật (cạnh ngắn trong ``target_short``).
-    large     : đường dẫn ảnh lớn của cùng bộ dữ liệu, thuộc cùng nhóm người khớp.
+    real_small: paths of real small images (short side within ``target_short``).
+    large     : paths of large images of the same dataset, from the same fitting subjects.
     """
     from ..data.resize import imresize
     from . import ops
@@ -100,7 +100,7 @@ def fit(real_small: list, large: list, scale: int = 4, target_short: tuple[int, 
     real_small = list(real_small)[:max_images]
     large = list(large)[:max_images]
     if len(real_small) < 20 or len(large) < 20:
-        raise ValueError("cần ít nhất 20 ảnh nhỏ thật và 20 ảnh lớn")
+        raise ValueError("at least 20 real small images and 20 large images are required")
     qs, sig, sharp_real = [], [], []
     for p in real_small:
         q = jpeg_quality_from_file(p)
@@ -112,15 +112,15 @@ def fit(real_small: list, large: list, scale: int = 4, target_short: tuple[int, 
         sig.append(noise_sigma_immerkaer(g))
         sharp_real.append(sharpness(g))
     if not qs:
-        raise ValueError("không đọc được bảng lượng tử JPEG nào")
+        raise ValueError("no JPEG quantisation table could be read")
     vals, counts = np.unique(qs, return_counts=True)
     jpeg_q = [[int(v), float(c / counts.sum())] for v, c in zip(vals, counts)]
     sig = np.array([s for s in sig if np.isfinite(s)])
     noise_rng = (float(np.quantile(sig, 0.05)), float(np.quantile(sig, 0.95)))
 
     def simulate(blur_rng):
-        # Mỗi ứng viên dùng lại cùng một dòng số ngẫu nhiên (cùng cỡ ảnh, nhiễu, mức nén cho từng ảnh),
-        # nên các ứng viên chỉ khác nhau ở độ mờ và kết quả không phụ thuộc thứ tự hay số ứng viên.
+        # Every candidate reuses the same random stream (same size, noise and JPEG level for each image),
+        # so candidates differ only in blur and the result does not depend on their order or number.
         rng = np.random.default_rng(seed)
         out = []
         for p in large:
@@ -149,18 +149,18 @@ def fit(real_small: list, large: list, scale: int = 4, target_short: tuple[int, 
             continue
         diag.append({"blur_sigma": list(cand), "ks": ks_distance(sim, sharp_real), "n_sim": len(sim)})
     if not diag:
-        raise ValueError("không mô phỏng được: ảnh lớn không đủ to cho cỡ ảnh nhỏ cần mô phỏng")
+        raise ValueError("cannot simulate: the large images are not large enough for the small size required")
     best = min(diag, key=lambda d: d["ks"])
-    # Tối ưu ở mức mờ lớn nhất của lưới nghĩa là lưới chưa đủ rộng. Tối ưu ở "không mờ" thì không phải lỗi
-    # của lưới (không thể mờ ít hơn), nhưng nghĩa là suy giảm ước lượng gần như không thêm độ mờ nào.
+    # An optimum at the largest blur of the grid means the grid is not wide enough. An optimum at "no blur" is not a
+    # fault of the grid (blur cannot be smaller), but means the estimated degradation adds almost no blur.
     top = max(d["blur_sigma"][1] for d in diag)
     edge = {"best_is_no_blur": best["blur_sigma"][1] == 0.0, "best_at_upper_edge": best["blur_sigma"][1] == top}
     return {"params": {"blur_sigma": best["blur_sigma"], "blur_prob": 1.0, "noise_sigma": list(noise_rng),
                        "noise_prob": 1.0, "jpeg_q": jpeg_q, "jpeg_prob": 1.0,
-                       "source": f"fit_estimated: {len(real_small)} ảnh nhỏ thật, {len(large)} ảnh lớn"},
+                       "source": f"fit_estimated: {len(real_small)} real small images, {len(large)} large images"},
             "diagnostics": {"blur_candidates": diag, **edge, "n_real_small": len(sharp_real), "n_jpeg_tables": len(qs),
                             "jpeg_q_median": float(np.median(qs)), "noise_sigma_median": float(np.median(sig)),
-                            "limitation": "độ mờ chỉ khớp theo phân bố độ nét; nhiễu là cận dưới vì đã qua nén"}}
+                            "limitation": "blur is matched only through the sharpness distribution; noise is a lower bound because of compression"}}
 
 
 def save_fit(result: dict, params_path: str | Path, diag_path: str | Path | None = None) -> None:

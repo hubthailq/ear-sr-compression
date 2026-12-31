@@ -1,13 +1,13 @@
-"""Bảng kiểm tra gờ giả và gờ mất: đối chứng cho câu hỏi "ảnh rõ hơn thật hay do
-bịa cấu trúc", không dùng điểm mốc và không dùng mạng học sâu.
+"""Table of false and missed ridges: a check on whether an image is sharper for real or because
+structure was invented, without landmarks and without deep networks.
 
-Cách tính. Lấy bản đồ cạnh của ảnh đáp án và ảnh SR bằng Canny trên kênh Y,
-với hai ngưỡng đặt theo trung vị độ lớn gradient của CHÍNH ảnh đáp án (cùng
-ngưỡng cho cả hai ảnh, để ảnh SR sắc hơn không được lợi). Với dung sai ``tol``
-điểm ảnh:
-    gờ giả  (false ridge)  = tỉ lệ điểm cạnh của SR không có điểm cạnh nào của đáp án trong vòng ``tol``
-    gờ mất  (missed ridge) = tỉ lệ điểm cạnh của đáp án không có điểm cạnh nào của SR trong vòng ``tol``
-Cả hai càng thấp càng tốt. ``ridge_f1`` gộp hai tỉ lệ.
+Method. Edge maps of the ground truth and of the SR image are taken with Canny on the Y channel,
+with both thresholds set from the median gradient magnitude of the ground truth ITSELF (the same
+thresholds for both images, so that a sharper SR image gains nothing). With a tolerance of ``tol``
+pixels:
+    false ridge  = fraction of SR edge pixels with no ground-truth edge pixel within ``tol``
+    missed ridge = fraction of ground-truth edge pixels with no SR edge pixel within ``tol``
+Lower is better for both. ``ridge_f1`` combines the two.
 """
 from __future__ import annotations
 
@@ -33,15 +33,15 @@ def canny_thresholds(hr_y: np.ndarray) -> tuple[float, float]:
 
 
 def ridge_check(sr: np.ndarray, hr: np.ndarray, tol: int = 1, border: int = 4) -> dict:
-    """``sr``, ``hr``: uint8 RGB cùng cỡ. ``border``: bỏ viền trước khi đếm."""
+    """``sr``, ``hr``: uint8 RGB of the same size. ``border``: removed before counting."""
     if sr.shape != hr.shape:
-        raise ValueError("sr và hr phải cùng kích thước")
+        raise ValueError("sr and hr must have the same size")
     hy, sy = rgb_to_y(hr), rgb_to_y(sr)
     lo, hi = canny_thresholds(hy)
     eh, es = _edges(hy, lo, hi), _edges(sy, lo, hi)
     if border > 0:
         eh, es = eh[border:-border, border:-border], es[border:-border, border:-border]
-    # khoảng cách từ mỗi điểm tới điểm cạnh gần nhất của ảnh kia
+    # distance from every pixel to the nearest edge pixel of the other image
     dist_to_h = cv2.distanceTransform((~eh).astype(np.uint8), cv2.DIST_L2, 3)
     dist_to_s = cv2.distanceTransform((~es).astype(np.uint8), cv2.DIST_L2, 3)
     n_s, n_h = int(es.sum()), int(eh.sum())

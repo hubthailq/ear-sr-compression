@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Huấn luyện mạng nhận dạng tai dùng để ĐO (không phải đóng góp của bài).
+"""Train the ear recogniser used for MEASUREMENT (not a contribution of the paper).
 
   python scripts/train_recognizer.py --root data/raw/EarVN1.0 --roles splits/earvn_roles.json --out runs/RECOG_resnet18
 
-Chỉ học trên ảnh LỚN (cạnh ngắn từ --min-short) của những người có vai train, fit, clf. Nhóm test và viewer không bao
-giờ được dùng ở đây: đó là những người sẽ được chấm. Mạng không thấy ảnh nhỏ hay ảnh đã phóng lúc học, nên không
-thiên về kiểu ảnh của một phương pháp phóng nào. Mười phần trăm ảnh của mỗi người được giữ lại để theo dõi.
+Trains only on LARGE images (short side from --min-short) of subjects with role train, fit, clf. The test and viewer groups are never
+used here: they are the subjects that will be scored. The network sees no small or upscaled image in training, so it does not
+favour the image style of any upscaling method. Ten percent of the images of each subject are held out for monitoring.
 """
 from __future__ import annotations
 
@@ -72,26 +72,26 @@ def main(argv=None) -> dict:
     ap.add_argument("--batch-size", type=int, default=64)
     ap.add_argument("--lr", type=float, default=3e-4)
     ap.add_argument("--backbone-lr-mult", type=float, default=1.0,
-                    help="tốc độ học của backbone bằng lr nhân hệ số này (đầu nhúng và đầu phân loại giữ lr); "
-                         "1.0 là công thức ResNet của bài, 0.1 cho mô hình nền DINOv2")
+                    help="learning rate of the backbone as lr times this factor (the embedding and classifier heads keep lr); "
+                         "1.0 is the ResNet recipe of the paper, 0.1 for the DINOv2 backbone")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out", default="runs/RECOG_resnet18")
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
-    ap.add_argument("--limit", type=int, default=None, help="chỉ dùng N ảnh đầu của mỗi người (để thử)")
-    # Bộ nhận dạng học trên ảnh đã phóng: thêm ảnh NHỎ THẬT của chính những người
-    # học, đã phóng ×4 bằng đúng phương pháp sẽ được chấm. Tập người và ảnh theo dõi giữ nguyên như bản chỉ học ảnh lớn.
-    ap.add_argument("--sr-model", default=None, help="phương pháp phóng ảnh nhỏ lúc học (bicubic, span_ch48, ...)")
+    ap.add_argument("--limit", type=int, default=None, help="use only the first N images of each subject (quick try)")
+    # Recogniser trained on upscaled images: adds REAL SMALL images of the training subjects themselves,
+    # upscaled ×4 with exactly the method to be scored. Subjects and monitoring images are the same as in the large-image-only version.
+    ap.add_argument("--sr-model", default=None, help="method that upscales the small training images (bicubic, span_ch48, ...)")
     ap.add_argument("--sr-run", nargs="+", default=None,
-                    help="hoặc thư mục lần chạy của train.py; nhiều lần chạy (các fold) thì ảnh thứ i dùng lần chạy i mod n")
+                    help="or run folders of train.py; with several runs (folds), image i uses run i mod n")
     ap.add_argument("--small-short", type=int, nargs=2, default=[24, 48])
     ap.add_argument("--scale", type=int, default=4)
     a = ap.parse_args(argv)
     if a.sr_model and a.sr_run:
-        ap.error("chỉ một trong --sr-model và --sr-run")
+        ap.error("only one of --sr-model and --sr-run")
     bad = set(a.train_roles) & set(EVAL_ROLES)
     if bad:
-        raise SystemExit(f"DỪNG: vai {sorted(bad)} là nhóm được chấm, không được dùng để huấn luyện mạng nhận dạng")
+        raise SystemExit(f"STOP: roles {sorted(bad)} are the scored group and cannot be used to train the recogniser")
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     torch.manual_seed(a.seed)
@@ -122,13 +122,13 @@ def main(argv=None) -> dict:
         small = [r for r in all_rows if lo <= r["short"] <= hi and r["subject"] in label_of]
         if a.limit:
             small = small[: a.limit * len(subjects)]
-        for i, r in enumerate(small):   # phóng một lần trước khi học; ảnh đã phóng nhỏ, giữ trong bộ nhớ
+        for i, r in enumerate(small):   # upscale once before training; upscaled images are small and kept in memory
             tr.append(dict(r, arr=ups[i % len(ups)](imread_rgb(Path(a.root) / r["path"]))))
         n_small = len(small)
         del ups
-        print(f"thêm {n_small} ảnh nhỏ thật của người học, phóng ×{a.scale} bằng {sr_name}", flush=True)
-    print(f"mạng nhận dạng: {len(subjects)} người, {len(tr)} ảnh học, {len(va)} ảnh theo dõi "
-          f"(vai {a.train_roles}, cạnh ngắn >= {a.min_short}); thiết bị {a.device}", flush=True)
+        print(f"added {n_small} real small images of the training subjects, upscaled ×{a.scale} with {sr_name}", flush=True)
+    print(f"recogniser: {len(subjects)} subjects, {len(tr)} training images, {len(va)} monitoring images "
+          f"(roles {a.train_roles}, short side >= {a.min_short}); device {a.device}", flush=True)
     dl = torch.utils.data.DataLoader(TrainSet(a.root, tr, label_of, True), batch_size=a.batch_size, shuffle=True,
                                      num_workers=a.workers, drop_last=len(tr) > a.batch_size)
     dv = torch.utils.data.DataLoader(TrainSet(a.root, va, label_of, False), batch_size=128, num_workers=a.workers)
@@ -162,7 +162,7 @@ def main(argv=None) -> dict:
             "sr_train": sr_name, "n_small_upscaled": n_small}
     save_embedder(model.cpu(), out / "ckpt.pt", extra=info)
     (out / "train_log.json").write_text(json.dumps({"info": info, "log": log}, indent=1, ensure_ascii=False))
-    print(f"đã lưu {out / 'ckpt.pt'} (val_acc {info['val_acc']})")
+    print(f"saved {out / 'ckpt.pt'} (val_acc {info['val_acc']})")
     return info
 
 

@@ -1,4 +1,4 @@
-"""Chuẩn nén khác JPEG, ảnh dò tổng hợp và nhãn seed."""
+"""Codecs other than JPEG, synthetic probes and seed labels."""
 import sys
 from pathlib import Path
 

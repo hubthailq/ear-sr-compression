@@ -1,7 +1,7 @@
-"""Mức chênh nhỏ nhất phát hiện được (MDE) cho một so sánh ghép cặp.
+"""Minimum detectable difference (MDE) for a paired comparison.
 
-Dùng sau T2 để chỉnh ngưỡng một lần trước khi huấn luyện: ngưỡng nào nhỏ hơn
-MDE thì phải nâng lên.
+Used after T2 to adjust thresholds once before training: a threshold below the
+MDE has to be raised.
 """
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import numpy as np
 
 
 def mde_paired(diff, clusters, n_subjects: int | None = None, alpha: float = 0.05, power: float = 0.8) -> dict:
-    """``diff``: chênh lệch ghép cặp theo ảnh của một cặp phương pháp đại diện.
+    """``diff``: per-image paired difference of a representative pair of methods.
 
-    Tính độ lệch chuẩn của chênh lệch trung bình theo người, rồi ngoại suy sai
-    số chuẩn cho ``n_subjects`` người. MDE = (z_{1-α/2} + z_{power}) × SE.
+    Computes the standard deviation of the per-subject mean difference, then extrapolates the
+    standard error to ``n_subjects`` subjects. MDE = (z_{1-α/2} + z_{power}) × SE.
     """
     diff, clusters = np.asarray(diff, float), np.asarray(clusters)
     ok = np.isfinite(diff)

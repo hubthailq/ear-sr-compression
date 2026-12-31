@@ -1,4 +1,4 @@
-"""Sinh ảnh LR test một lần và lưu đĩa, để mọi mô hình test trên cùng bộ ảnh."""
+"""Generate the test LR images once and store them, so that every model is tested on the same set."""
 from __future__ import annotations
 
 import csv
@@ -11,19 +11,19 @@ from .ami import read_manifest
 
 def build_lr_set(bench_root: str | Path, tier: int, scale: int, kind: str, seed: int = 0,
                  params: DegradeParams | None = None, overwrite: bool = False) -> Path:
-    """Tạo ``bench_root/lr/hr{tier}_x{scale}_{kind}/{key}.png`` và manifest.
+    """Create ``bench_root/lr/hr{tier}_x{scale}_{kind}/{key}.png`` and the manifest.
 
-    Trả về thư mục chứa ảnh LR. Nếu đã có và ``overwrite`` là False thì kiểm lại
-    mã băm của manifest thay vì sinh lại.
+    Returns the folder of LR images. If it exists and ``overwrite`` is False, the manifest
+    hash is checked instead of regenerating.
     """
     bench_root = Path(bench_root)
     rows = [r for r in read_manifest(bench_root / "manifest.csv") if r["tier"] == tier]
     if not rows:
-        raise RuntimeError(f"manifest không có tầng {tier}")
+        raise RuntimeError(f"the manifest has no tier {tier}")
     out_dir = bench_root / "lr" / f"hr{tier}_x{scale}_{kind}"
     man = out_dir / "manifest.csv"
     if needs_params(kind) and params is None:
-        raise ValueError(f"kiểu '{kind}' cần params (configs/degrade_estimated.json)")
+        raise ValueError(f"kind '{kind}' needs params (configs/degrade_estimated.json)")
     if man.exists() and not overwrite:
         return out_dir
     out = []

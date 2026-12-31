@@ -1,1 +1,1 @@
-Chạy: bash scripts/get_weights.sh  (tải trọng số công bố vào thư mục này)
+Run: bash scripts/get_weights.sh  (downloads the published weights into this folder)

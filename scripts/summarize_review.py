@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Tóm tắt kết quả của scripts/run_review.sh: PSNR-Y trung bình của từng phương pháp
-và chênh lệch ghép cặp so với bicubic và so với SPAN nhánh est, theo bộ dữ liệu, cỡ ảnh và kiểu ảnh vào.
+"""Summarise the results of scripts/run_review.sh: mean PSNR-Y of each method
+and paired differences from bicubic and from the est arm of SPAN, by dataset, image size and input kind.
 
-  python scripts/summarize_review.py --results results        # ghi results/rev_summary/summary.md và fidelity.csv
+  python scripts/summarize_review.py --results results        # writes results/rev_summary/summary.md and fidelity.csv
 
-Chênh lệch ghép cặp tính trên các ảnh mà cả hai phương pháp đều có (mô hình tự huấn luyện trên một fold của AMI chỉ có
-ảnh của người test fold đó); khoảng tin cậy 95% là bootstrap theo người. Trên bộ không chia fold, các mô hình cùng nhánh
-(khác fold) được lấy trung bình theo từng ảnh.
+Paired differences use the images both methods have (a model trained on one AMI fold has only the images of the test
+subjects of that fold); 95% confidence intervals are subject bootstraps. On sets without folds, models of one arm
+(different folds) are averaged per image.
 """
 from __future__ import annotations
 
@@ -69,7 +69,7 @@ def fmt(r: dict, tag: str) -> str:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--results", default="results")
-    ap.add_argument("--out", default=None, help="mặc định: <results>/rev_summary")
+    ap.add_argument("--out", default=None, help="default: <results>/rev_summary")
     a = ap.parse_args(argv)
     res = Path(a.results)
     out = Path(a.out) if a.out else res / "rev_summary"
@@ -77,31 +77,31 @@ def main(argv=None) -> None:
     for name, sub in SETS:
         d = load(res / sub)
         if d is None:
-            print(f"chưa có kết quả trong {res / sub}")
+            print(f"no results in {res / sub}")
             continue
         rows += rows_of(d, name)
     if not rows:
-        raise SystemExit("không có kết quả nào để tóm tắt (chạy scripts/run_review.sh trước)")
+        raise SystemExit("there are no results to summarise (run scripts/run_review.sh first)")
     out.mkdir(parents=True, exist_ok=True)
     T = pd.DataFrame(rows)
     T.to_csv(out / "fidelity.csv", index=False)
     rank = {a_: i for i, a_ in enumerate(ORDER)}
-    md = ["# Các mốc bổ sung: độ trung thực (PSNR-Y, dB)", "",
-          "Chênh lệch ghép cặp kèm khoảng tin cậy 95% (bootstrap theo người); dấu * là khoảng không chứa 0; "
-          "n là số ảnh chung của hai phương pháp. Cột fold: các fold đã có của mô hình tự huấn luyện.", ""]
+    md = ["# Additional baselines: fidelity (PSNR-Y, dB)", "",
+          "Paired differences with 95% confidence intervals (subject bootstrap); * marks an interval that excludes 0; "
+          "n is the number of images common to both methods. Column fold: folds available for a self-trained model.", ""]
     for (ds, tier), g in T.groupby(["dataset", "tier"], sort=False):
         for kind in [k for k in KINDS if k in set(g.degrade)]:
             x = g[g.degrade == kind].copy()
             x["o"] = x.arm.map(lambda a_: rank.get(a_, len(rank)))
-            md += [f"## {ds}, ảnh vào {tier // 4} px, kiểu ảnh vào `{kind}`", "",
-                   "| Phương pháp | fold | n | PSNR-Y | so với bicubic | so với SPAN nhánh est |", "|---|---|---|---|---|---|"]
+            md += [f"## {ds}, {tier // 4} px input, input kind `{kind}`", "",
+                   "| Method | fold | n | PSNR-Y | vs bicubic | vs SPAN est arm |", "|---|---|---|---|---|---|"]
             for r in x.sort_values(["o", "arm"]).to_dict("records"):
                 md.append(f"| {r['arm']} | {r['folds'] or '-'} | {r['n']} | {r['psnr_y']:.2f} | {fmt(r, 'bic')} | {fmt(r, 'ours')} |")
             md.append("")
     lat = res / "latency_review.csv"
     if lat.is_file():
         L = pd.read_csv(lat)
-        md += ["## Độ trễ trên máy chấm (ảnh vào 48×68, FP32)", "", "| Mô hình | tham số (triệu) | trung vị (ms) | p95 (ms) |", "|---|---|---|---|"]
+        md += ["## Latency on the scoring machine (48×68 input, FP32)", "", "| Model | parameters (M) | median (ms) | p95 (ms) |", "|---|---|---|---|"]
         for r in L.to_dict("records"):
             if pd.notna(r.get("median_ms")):
                 par = f"{r['params'] / 1e6:.2f}" if pd.notna(r.get("params")) else "-"
@@ -109,9 +109,9 @@ def main(argv=None) -> None:
         md.append("")
     recs = sorted((res / "recog").glob("rev_*_summary/summary.md")) if (res / "recog").is_dir() else []
     if recs:
-        md += ["## Nhận dạng trên ảnh nhỏ thật", ""] + [f"- `{f}`" for f in recs] + [""]
+        md += ["## Identification on real small images", ""] + [f"- `{f}`" for f in recs] + [""]
     (out / "summary.md").write_text("\n".join(md))
-    print(f"đã ghi {out / 'summary.md'} ({len(T)} dòng số liệu)")
+    print(f"written {out / 'summary.md'} ({len(T)} rows)")
 
 
 if __name__ == "__main__":

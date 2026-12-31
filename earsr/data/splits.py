@@ -1,9 +1,9 @@
-"""Chia 5 fold theo người cho AMI. File fold sinh một lần, đưa vào git.
+"""Five subject-wise folds for AMI. The fold file is generated once and kept in git.
 
-Fold i (1..5): nhóm i là test (20 người); 10 người lấy ngẫu nhiên từ 80 người
-còn lại là validation; 70 người là train. Seed huấn luyện của fold i bằng i.
-Fold 1 và 5 là hai fold giữ kín: không dùng cho quyết định nào trước lần chạy
-cuối.
+Fold i (1..5): group i is the test set (20 subjects); 10 subjects drawn at random from the other 80
+are validation; 70 are training. The training seed of fold i is i.
+Folds 1 and 5 are held out: they are not used for any decision before the
+final run.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ DEV_FOLDS = (2, 3, 4)
 def make_folds(subjects: list[str], n_folds: int = 5, n_val: int = 10, seed: int = SPLIT_SEED) -> dict:
     subjects = sorted(set(subjects))
     if len(subjects) % n_folds:
-        raise ValueError(f"{len(subjects)} người không chia đều cho {n_folds} fold")
+        raise ValueError(f"{len(subjects)} subjects cannot be split evenly into {n_folds} folds")
     rng = np.random.default_rng(seed)
     perm = [subjects[i] for i in rng.permutation(len(subjects))]
     size = len(subjects) // n_folds
@@ -45,23 +45,23 @@ def folds_hash(d: dict) -> str:
 
 
 def check_folds(d: dict) -> None:
-    """Dừng nếu có rò rỉ: người nằm ở hai phần của một fold, hoặc test hai lần."""
+    """Stop on leakage: a subject in two parts of one fold, or tested twice."""
     seen_test: list[str] = []
     all_subj = None
     for k, f in d["folds"].items():
         tr, va, te = set(f["train"]), set(f["val"]), set(f["test"])
         if tr & va or tr & te or va & te:
-            raise AssertionError(f"fold {k}: có người nằm ở hai phần")
+            raise AssertionError(f"fold {k}: a subject is in two parts")
         u = tr | va | te
         if all_subj is None:
             all_subj = u
         elif u != all_subj:
-            raise AssertionError(f"fold {k}: tập người khác các fold khác")
+            raise AssertionError(f"fold {k}: the set of subjects differs from the other folds")
         seen_test += sorted(te)
     if sorted(seen_test) != sorted(all_subj or []):
-        raise AssertionError("mỗi người phải nằm trong test đúng một lần")
+        raise AssertionError("every subject must be in the test set exactly once")
     if d.get("sha1") and d["sha1"] != folds_hash(d):
-        raise AssertionError("mã băm của file fold không khớp nội dung")
+        raise AssertionError("the hash of the fold file does not match its content")
 
 
 def save_folds(d: dict, path: str | Path) -> None:
@@ -78,5 +78,5 @@ def load_folds(path: str | Path) -> dict:
 
 
 def fold_of_subject(d: dict) -> dict[str, int]:
-    """Người -> fold mà người đó nằm trong test."""
+    """Subject -> the fold in which that subject is tested."""
     return {s: int(k) for k, f in d["folds"].items() for s in f["test"]}

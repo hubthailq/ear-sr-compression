@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""T6 (i) và (v): phép thử ngữ cảnh, không huấn luyện.
+"""T6 (i) and (v): context test, no training.
 
-  # ảnh tai (AMI gốc)
+  # ear images (original AMI)
   python scripts/run_t6_context.py --ami-raw /path/AMI --out results/t6_context
-  # ảnh tự nhiên (thư mục ảnh HR bất kỳ, ví dụ DIV2K valid hoặc Urban100)
+  # natural images (any folder of HR images, e.g. DIV2K valid or Urban100)
   python scripts/run_t6_context.py --generic /path/images --generic-name urban100 --out results/t6_context
 
-Hai cấu hình khung:
-  wide: ngữ cảnh tới 24 px mỗi cạnh (lớn hơn vùng nhìn 21 px của SPAN); cửa sổ
-        chiếm khoảng 43% bề ngang khung.
-  near: ngữ cảnh tới 8 px; cửa sổ chiếm khoảng 69% bề ngang khung, gần với độ
-        phóng của benchmark hơn.
-  small: cửa sổ 24×34 (ảnh vào nhỏ nhất của benchmark), ngữ cảnh tới 8 px.
+Two frame configurations:
+  wide: context up to 24 px per side (more than the 21 px receptive field of SPAN); the window
+        takes about 43% of the frame width.
+  near: context up to 8 px; the window takes about 69% of the frame width, closer to the
+        magnification of the benchmark.
+  small: window 24×34 (the smallest benchmark input), context up to 8 px.
 """
 from __future__ import annotations
 
@@ -34,7 +34,7 @@ from earsr.models.registry import SPECS, list_models  # noqa: E402
 CONFIGS = {
     "wide": ContextConfig(win_hw=(51, 36), margins=(0, 4, 8, 16, 24)),
     "near": ContextConfig(win_hw=(51, 36), margins=(0, 2, 4, 8), prepad=(("replicate", 8), ("reflect", 8))),
-    # cửa sổ bằng ảnh vào nhỏ nhất của benchmark (24×34): tỉ lệ điểm ảnh sát mép lớn nhất
+    # window equal to the smallest benchmark input (24×34): the largest share of pixels near the border
     "small": ContextConfig(win_hw=(34, 24), margins=(0, 2, 4, 8), prepad=(("replicate", 8), ("reflect", 8))),
 }
 
@@ -53,9 +53,9 @@ def iter_images(a):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--ami-raw", default=None)
-    ap.add_argument("--generic", default=None, help="thư mục ảnh HR tự nhiên")
+    ap.add_argument("--generic", default=None, help="folder of natural HR images")
     ap.add_argument("--generic-name", default="generic")
-    ap.add_argument("--generic-filter", default=None, help="chỉ lấy file có chuỗi này trong tên (ví dụ _HR)")
+    ap.add_argument("--generic-filter", default=None, help="only files whose name contains this string (e.g. _HR)")
     ap.add_argument("--out", default="results/t6_context")
     ap.add_argument("--configs", nargs="+", default=["wide", "near"], choices=list(CONFIGS))
     ap.add_argument("--models", nargs="*", default=None)
@@ -68,8 +68,8 @@ def main() -> None:
     if a.threads:
         torch.set_num_threads(a.threads)
     if not (a.ami_raw or a.generic):
-        ap.error("cần --ami-raw hoặc --generic")
-    print(describe_device(a.device) + ". Mọi phép chấm chạy ở FP32 đầy đủ (TF32 tắt)", flush=True)
+        ap.error("--ami-raw or --generic is required")
+    print(describe_device(a.device) + ". All scoring runs in full FP32 (TF32 off)", flush=True)
     models = a.models if a.models else ["bicubic"] + [m for m in list_models(4, available_only=True)
                                                        if SPECS[m].group in a.groups]
     images = list(iter_images(a))
@@ -103,7 +103,7 @@ def main() -> None:
                     wr = csv.DictWriter(fh, fieldnames=list(rows[0].keys()))
                     wr.writeheader()
                     wr.writerows(rows)
-                print(f"xong {f.name} ({len(rows)} dòng, bỏ {skipped} ảnh quá nhỏ)", flush=True)
+                print(f"done {f.name} ({len(rows)} rows, {skipped} images skipped as too small)", flush=True)
 
 
 if __name__ == "__main__":

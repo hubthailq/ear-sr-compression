@@ -1,19 +1,19 @@
-"""Phép thử ngữ cảnh (T6 i, v): thiếu ngữ cảnh quanh ảnh vào làm sai số tăng bao nhiêu.
+"""Context test: how much does the error grow when the context around the input image is missing?
 
-Ý tưởng. Lấy một khung ảnh LR đủ rộng và một cửa sổ ở giữa. Cho mạng chạy trên
-cửa sổ kèm một dải ngữ cảnh thật rộng m điểm ảnh ở mỗi cạnh, rồi chỉ giữ phần
-đầu ra ứng với cửa sổ. Với m = 0 mạng chỉ thấy cửa sổ và phải đệm ở viền, đúng
-như tình huống của benchmark. Vì cùng một cửa sổ được chấm ở mọi m, chênh lệch
-sai số tại cùng điểm ảnh là do thiếu ngữ cảnh, không do nội dung ở viền khác
-nội dung ở giữa.
+Idea. Take a wide enough LR frame and a window in its middle. Run the network on the
+window plus a band of real context m pixels wide on every side, then keep only the part of
+the output that belongs to the window. At m = 0 the network sees only the window and has to pad at the border, exactly
+as in the benchmark. Because the same window is scored at every m, the difference in
+error at the same pixels is due to missing context, not to the border content differing from
+the central content.
 
-Thêm hai điều kiện không cần huấn luyện để tách hai nguyên nhân:
-- ``rep16`` / ``ref16``: m = 0, nhưng trước khi vào mạng, cửa sổ được đệm 16 px
-  bằng lặp viền hoặc phản chiếu, rồi cắt bỏ ở đầu ra. Cách này đẩy lớp đệm số 0
-  của mạng ra xa cửa sổ mà không thêm thông tin thật.
-  Nếu sai số về gần mức có ngữ cảnh thật: phần mất là do đệm số 0.
-  Nếu sai số giữ nguyên như m = 0: phần mất là do thiếu thông tin, không kiểu
-  đệm nào bù được.
+Two more conditions, needing no training, separate two causes:
+- ``rep16`` / ``ref16``: m = 0, but before entering the network the window is padded by 16 px
+  by edge replication or reflection, which is then cropped from the output. This moves the zero
+  padding of the network away from the window without adding real information.
+  If the error returns close to the level with real context, the loss is due to zero padding.
+  If the error stays as at m = 0, the loss is due to missing information, which no padding
+  can recover.
 """
 from __future__ import annotations
 
@@ -27,12 +27,12 @@ from ..data.resize import imresize
 from ..io import to_tensor, to_uint8
 from .metrics import rgb_to_y
 
-RING_EDGES = (0, 1, 2, 3, 4, 8)  # vành theo khoảng cách tới mép cửa sổ (px LR): 0,1,2,3,[4..7],[8..]
+RING_EDGES = (0, 1, 2, 3, 4, 8)  # rings by distance to the window edge (LR px): 0,1,2,3,[4..7],[8..]
 
 
 @dataclass(frozen=True)
 class ContextConfig:
-    win_hw: tuple[int, int] = (51, 36)       # cửa sổ LR (H, W): bằng ảnh vào của ô chính
+    win_hw: tuple[int, int] = (51, 36)       # LR window (H, W): the input size of the main cell
     margins: tuple[int, ...] = (0, 4, 8, 16, 24)
     prepad: tuple[tuple[str, int], ...] = (("replicate", 16), ("reflect", 16))
     scale: int = 4
@@ -48,10 +48,10 @@ class ContextConfig:
 
 
 def make_context_frame(img: np.ndarray, cfg: ContextConfig) -> tuple[np.ndarray, ContextConfig]:
-    """Ảnh gốc uint8 -> khung HR đúng bằng ``scale × frame_lr_hw``.
+    """uint8 original -> HR frame of exactly ``scale × frame_lr_hw``.
 
-    Ảnh nằm ngang thì cửa sổ được xoay ngang theo. Ảnh được thu nhỏ vừa đủ để
-    khung nằm trọn trong ảnh, rồi cắt giữa. Trả về khung và cấu hình đã xoay.
+    For a landscape image the window is rotated accordingly. The image is downscaled just enough for
+    the frame to fit inside it, then centre-cropped. Returns the frame and the rotated configuration.
     """
     h, w = img.shape[:2]
     if w > h:
@@ -59,7 +59,7 @@ def make_context_frame(img: np.ndarray, cfg: ContextConfig) -> tuple[np.ndarray,
     fh, fw = cfg.frame_lr_hw[0] * cfg.scale, cfg.frame_lr_hw[1] * cfg.scale
     r = max(fh / h, fw / w)
     if r > 1.0:
-        raise ValueError(f"ảnh {h}×{w} nhỏ hơn khung cần {fh}×{fw}")
+        raise ValueError(f"the {h}×{w} image is smaller than the required {fh}×{fw} frame")
     nh, nw = max(fh, int(round(h * r))), max(fw, int(round(w * r)))
     small = imresize(img, out_size=(nh, nw))
     t, l = (nh - fh) // 2, (nw - fw) // 2
@@ -67,7 +67,7 @@ def make_context_frame(img: np.ndarray, cfg: ContextConfig) -> tuple[np.ndarray,
 
 
 def ring_index(win_hw: tuple[int, int], scale: int) -> np.ndarray:
-    """Chỉ số vành của từng điểm ảnh HR trong cửa sổ, theo RING_EDGES."""
+    """Ring index of every HR pixel of the window, following RING_EDGES."""
     h, w = win_hw
     yy, xx = np.mgrid[0:h, 0:w]
     d = np.minimum(np.minimum(yy, h - 1 - yy), np.minimum(xx, w - 1 - xx))
@@ -77,9 +77,9 @@ def ring_index(win_hw: tuple[int, int], scale: int) -> np.ndarray:
 
 @torch.no_grad()
 def run_context_test(predict, frame_hr: np.ndarray, cfg: ContextConfig) -> list[dict]:
-    """Chạy mọi điều kiện cho một khung. ``predict``: hàm lr uint8 -> sr uint8.
+    """Run all conditions for one frame. ``predict``: function lr uint8 -> sr uint8.
 
-    Trả về danh sách dòng: cond, psnr_y, mse_y, mse_ring0..5.
+    Returns a list of rows: cond, psnr_y, mse_y, mse_ring0..5.
     """
     s = cfg.scale
     M = cfg.max_margin

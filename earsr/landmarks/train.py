@@ -1,8 +1,8 @@
-"""Huấn luyện một bộ dò điểm mốc. Loss: L1 trên toạ độ (chuẩn hóa theo đường
-chéo ảnh vào). Checkpoint chọn theo sai số trung bình chuẩn hóa (NME) trên phần
-validation: khoảng cách trung bình chia cho đường chéo hộp bao điểm mốc.
+"""Train a landmark detector. Loss: L1 on coordinates (normalised by the input
+diagonal). The checkpoint is chosen by the normalised mean error (NME) on the validation
+part: mean distance divided by the diagonal of the landmark bounding box.
 
-CHƯA HUẤN LUYỆN trên bộ điểm mốc thật; số bước và tốc độ học là giá trị khởi đầu.
+NOT TRAINED on a real landmark set; the number of steps and the learning rate are starting values.
 """
 from __future__ import annotations
 
@@ -61,8 +61,8 @@ def train_detector(train_items: list, val_items: list, out: str | Path, arch: st
                     best, best_step = v, step
                     save_detector(out, net, {"val_nme": v, "step": step, "n_train": len(train_items),
                                              "n_val": len(val_items), **(extra or {})})
-                print(f"[điểm mốc {arch}] bước {step}/{iters}  loss {loss.item():.5f}  NME val {v:.4f} "
-                      f"(tốt nhất {best:.4f})", flush=True)
+                print(f"[landmarks {arch}] step {step}/{iters}  loss {loss.item():.5f}  NME val {v:.4f} "
+                      f"(best {best:.4f})", flush=True)
             if step >= iters:
                 break
     return {"best_val_nme": best, "best_step": best_step, "history": hist, "out": str(out)}

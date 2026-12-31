@@ -1,6 +1,6 @@
-# Nguồn: https://github.com/JingyunLiang/SwinIR (models/network_swinir.py)
-# Giấy phép gốc: Apache-2.0. File được chép nguyên văn, chỉ bỏ đoạn chạy thử ở cuối file
-# (và các dòng import ngoài nếu có ghi chú bên dưới).
+# Source: https://github.com/JingyunLiang/SwinIR (models/network_swinir.py)
+# Original licence: Apache-2.0. The file is copied verbatim, with only the test snippet at the end removed
+# (and external imports, where noted below).
 
 # -----------------------------------------------------------------------------------
 # SwinIR: Image Restoration Using Swin Transformer, https://arxiv.org/abs/2108.10257
@@ -12,7 +12,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 import torch.utils.checkpoint as checkpoint
-from ._timm_shim import DropPath, to_2tuple, trunc_normal_  # thay cho timm, để không phụ thuộc timm
+from ._timm_shim import DropPath, to_2tuple, trunc_normal_  # replaces timm, to avoid the dependency
 
 
 class Mlp(nn.Module):

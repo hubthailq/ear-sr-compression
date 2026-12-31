@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""T2: đánh giá mô hình có sẵn trên benchmark AMI, không huấn luyện.
+"""T2: evaluate existing models on the AMI benchmark, without training.
 
-Tên cũ của ``scripts/evaluate.py``; mọi tham số như nhau. Ví dụ:
+Old name of ``scripts/evaluate.py``; the arguments are the same. Example:
   python scripts/run_t2.py --bench data/bench/ami --out results/t2 --tiers 96 144 192 --kinds bic bicjpeg75
 """
 import sys

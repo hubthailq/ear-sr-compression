@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""N2: ước lượng tham số suy giảm từ ảnh tai thật, một lần, trước mọi lần huấn luyện.
+"""N2: estimate the degradation parameters from real ear images, once, before any training.
 
   python scripts/fit_degradation.py --root /path/EarVN1.0_raw --roles splits/earvn_roles.json \
       --out configs/degrade_estimated.json
 
-Chỉ dùng ảnh của nhóm người có vai 'fit'. Nếu chưa có file vai, script tạo file
-đó (chia người thành train, test, fit, clf, viewer) và ghi ra để commit.
-Script không cần torch; chạy được ở máy chỉ có numpy, OpenCV, Pillow.
+Uses only images of subjects with role 'fit'. If there is no role file, the script creates
+it (splitting subjects into train, test, fit, clf, viewer) and writes it so that it can be committed.
+The script does not need torch; it runs on a machine with only numpy, OpenCV and Pillow.
 """
 from __future__ import annotations
 
@@ -27,10 +27,10 @@ ROLE_FRACTIONS = wild.ROLE_FRACTIONS
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--root", required=True, help="thư mục gốc, dạng root/<người>/<ảnh>")
+    ap.add_argument("--root", required=True, help="root folder, laid out as root/<subject>/<image>")
     ap.add_argument("--roles", default="splits/earvn_roles.json")
     ap.add_argument("--out", default="configs/degrade_estimated.json")
-    ap.add_argument("--small", type=int, nargs=2, default=[24, 48], help="dải cạnh ngắn của ảnh nhỏ thật")
+    ap.add_argument("--small", type=int, nargs=2, default=[24, 48], help="short-side range of the real small images")
     ap.add_argument("--scale", type=int, default=4)
     a = ap.parse_args()
     root = Path(a.root)
@@ -38,7 +38,7 @@ def main() -> None:
     subjects = sorted({p.parent.name for p in files})
     roles, made = wild.load_or_make_roles(subjects, a.roles)
     if made:
-        print(f"đã tạo {a.roles}: hãy commit file này")
+        print(f"created {a.roles}: commit this file")
     fit_files = [p for p in files if roles.get(p.parent.name) == "fit"]
     small, large = [], []
     for p in fit_files:
@@ -50,7 +50,7 @@ def main() -> None:
             small.append(p)
         elif s >= a.small[1] * a.scale:
             large.append(p)
-    print(f"nhóm 'fit': {len(fit_files)} ảnh; ảnh nhỏ thật {len(small)}; ảnh lớn {len(large)}")
+    print(f"group 'fit': {len(fit_files)} images; real small images {len(small)}; large images {len(large)}")
     res = fit(small, large, scale=a.scale, target_short=tuple(a.small))
     save_fit(res, a.out, Path(a.out).with_suffix(".diagnostics.json"))
     print(json.dumps(res, indent=1, ensure_ascii=False))

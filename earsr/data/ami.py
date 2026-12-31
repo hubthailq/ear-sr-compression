@@ -1,8 +1,8 @@
-"""Benchmark AMI thu nhỏ: ảnh đáp án (HR) ở nhiều cỡ, từ ảnh gốc 492×702.
+"""Downscaled AMI benchmark: ground-truth (HR) images at several sizes, from the 492×702 originals.
 
-Không cắt vùng tai, không căn chỉnh, không khử nhiễu hay làm nét. Bước duy
-nhất làm đổi nội dung là thu nhỏ bằng ``earsr.data.resize.imresize`` rồi cắt
-giữa cho hai cạnh chia hết cho 4.
+No ear cropping, no alignment, no denoising or sharpening. The only step that
+changes the content is downscaling with ``earsr.data.resize.imresize`` followed
+by a centre crop that makes both sides divisible by 4.
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import numpy as np
 from ..io import imread_rgb, imwrite_rgb, sha1_array
 from .resize import center_crop_to_multiple, imresize
 
-# cạnh ngắn của ảnh đáp án -> tên tầng. 244 chỉ dùng cho bộ chỉ số cảm nhận của NTIRE.
+# short side of the ground-truth image -> tier name. 244 is only used for the NTIRE perceptual metrics.
 TIERS = (96, 144, 192, 244)
 MAIN_TIERS = (96, 144, 192)
 VIEWS = ("back", "down", "front", "left", "right", "up", "zoom")
@@ -36,7 +36,7 @@ class AmiItem:
 
 
 def scan_ami(root: str | Path) -> list[AmiItem]:
-    """Liệt kê ảnh AMI. Chỉ nhận file đúng mẫu tên ``NNN_view_ear.jpg``."""
+    """List the AMI images. Only files named ``NNN_view_ear.jpg`` are accepted."""
     root = Path(root)
     items = []
     for p in sorted(root.rglob("*.jpg")):
@@ -47,7 +47,7 @@ def scan_ami(root: str | Path) -> list[AmiItem]:
 
 
 def check_ami(items: list[AmiItem]) -> dict:
-    """Kiểm tra tính đầy đủ: số người, số ảnh mỗi người, không trùng khóa."""
+    """Check completeness: number of subjects, images per subject, no duplicate keys."""
     subj: dict[str, set] = {}
     for it in items:
         subj.setdefault(it.subject, set()).add(it.view)
@@ -61,7 +61,7 @@ def check_ami(items: list[AmiItem]) -> dict:
 
 
 def hr_size(tier: int, orig_hw: tuple[int, int] = EXPECTED_ORIG_SIZE) -> tuple[int, int]:
-    """Cỡ ảnh đáp án (H, W) của một tầng, sau khi cắt cho chia hết cho 4."""
+    """Ground-truth size (H, W) of one tier, after cropping to a multiple of 4."""
     h, w = orig_hw
     short, long_ = (w, h) if w <= h else (h, w)
     new_long = int(round(long_ * tier / short))
@@ -70,7 +70,7 @@ def hr_size(tier: int, orig_hw: tuple[int, int] = EXPECTED_ORIG_SIZE) -> tuple[i
 
 
 def make_hr(orig: np.ndarray, tier: int) -> np.ndarray:
-    """Ảnh gốc uint8 -> ảnh đáp án uint8 của tầng ``tier`` (cạnh ngắn)."""
+    """uint8 original -> uint8 ground truth of tier ``tier`` (short side)."""
     h, w = orig.shape[:2]
     short, long_ = (w, h) if w <= h else (h, w)
     new_long = int(round(long_ * tier / short))
@@ -80,22 +80,22 @@ def make_hr(orig: np.ndarray, tier: int) -> np.ndarray:
 
 def build_ami_benchmark(raw_root: str | Path, out_root: str | Path,
                         tiers: tuple[int, ...] = TIERS, strict: bool = True) -> Path:
-    """Tạo ``out_root/hr{tier}/{subject}_{view}.png`` và file ``manifest.csv``.
+    """Write ``out_root/hr{tier}/{subject}_{view}.png`` and ``manifest.csv``.
 
-    ``strict``: dừng nếu bộ ảnh không đủ 100 người × 7 ảnh hoặc sai kích thước.
-    Trả về đường dẫn manifest.
+    ``strict``: stop if the dataset does not have 100 subjects × 7 images or has wrong sizes.
+    Returns the path of the manifest.
     """
     raw_root, out_root = Path(raw_root), Path(out_root)
     items = scan_ami(raw_root)
     rep = check_ami(items)
     if strict and (rep["n_images"] != 700 or rep["n_subjects"] != 100
                    or rep["incomplete_subjects"] or rep["duplicate_keys"]):
-        raise RuntimeError(f"bộ AMI không đúng như mong đợi: {rep}")
+        raise RuntimeError(f"the AMI dataset is not as expected: {rep}")
     rows = []
     for it in items:
         orig = imread_rgb(it.path)
         if strict and orig.shape[:2] != EXPECTED_ORIG_SIZE:
-            raise RuntimeError(f"{it.path}: kích thước {orig.shape[:2]}, mong đợi {EXPECTED_ORIG_SIZE}")
+            raise RuntimeError(f"{it.path}: size {orig.shape[:2]}, expected {EXPECTED_ORIG_SIZE}")
         for t in tiers:
             hr = make_hr(orig, t)
             rel = f"hr{t}/{it.key}.png"

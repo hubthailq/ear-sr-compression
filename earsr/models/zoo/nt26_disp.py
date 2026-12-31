@@ -1,4 +1,4 @@
-# Chép từ https://github.com/Amazingren/NTIRE2026_ESR (models/team18_DISP.py), giấy phép MIT. Không sửa kiến trúc.
+# Copied from https://github.com/Amazingren/NTIRE2026_ESR (models/team18_DISP.py), MIT licence. Architecture unchanged.
 from collections import OrderedDict
 import torch
 from torch import nn as nn

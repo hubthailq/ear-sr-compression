@@ -1,4 +1,4 @@
-"""Đọc và ghi file điểm mốc dạng ``.pts`` (định dạng của ibug):
+"""Read and write landmark files in ``.pts`` format (the ibug format):
 
     version: 1
     n_points: 55
@@ -7,9 +7,9 @@
     ...
     }
 
-Toạ độ trong file ``.pts`` của ibug đếm từ 1 (kiểu MATLAB). ``read_pts`` mặc
-định trừ 1 để về toạ độ đếm từ 0 theo tâm điểm ảnh. KIỂM TRA LẠI quy ước này
-trên bộ dữ liệu thật trước khi dùng (vẽ thử vài ảnh bằng scripts/train_landmarks.py --preview).
+Coordinates in ibug ``.pts`` files start at 1 (MATLAB style). By default ``read_pts``
+subtracts 1 to give 0-based pixel-centre coordinates. CHECK this convention
+on the real dataset before use (draw a few images with scripts/train_landmarks.py --preview).
 """
 from __future__ import annotations
 
@@ -29,10 +29,10 @@ def read_pts(path: str | Path, one_based: bool = True) -> np.ndarray:
     try:
         a, b = lines.index("{"), lines.index("}")
     except ValueError as e:
-        raise ValueError(f"{path}: thiếu dấu ngoặc nhọn") from e
+        raise ValueError(f"{path}: missing curly braces") from e
     pts = np.array([[float(v) for v in l.split()[:2]] for l in lines[a + 1:b]], dtype=np.float32)
     if pts.ndim != 2 or pts.shape[1] != 2 or (n is not None and len(pts) != n):
-        raise ValueError(f"{path}: đọc được {pts.shape}, n_points = {n}")
+        raise ValueError(f"{path}: read {pts.shape}, n_points = {n}")
     return pts - 1.0 if one_based else pts
 
 
@@ -43,7 +43,7 @@ def write_pts(path: str | Path, pts: np.ndarray, one_based: bool = True) -> None
 
 
 def find_pairs(root: str | Path) -> list[tuple[Path, Path]]:
-    """Các cặp (ảnh, file .pts cùng tên) dưới ``root``, theo thứ tự tên."""
+    """(image, .pts file with the same name) pairs under ``root``, ordered by name."""
     out = []
     for p in sorted(Path(root).rglob("*.pts")):
         for ext in IMG_EXTS:

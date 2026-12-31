@@ -1,24 +1,24 @@
-"""Số đo nhận dạng: thứ hạng, EER, TAR ở FAR cố định; khoảng tin cậy bootstrap theo người."""
+"""Identification metrics: rank, EER, TAR at fixed FAR; bootstrap confidence intervals over subjects."""
 from __future__ import annotations
 
 import numpy as np
 
-BINS = 4000   # lưới điểm cosine trong [-1, 1] dùng cho EER; bước 0,0005
+BINS = 4000   # cosine score grid on [-1, 1] used for EER; step 0.0005
 
 
 def templates(emb: np.ndarray, subjects: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """Mẫu đăng ký của mỗi người: trung bình các đặc trưng đã chuẩn hóa, rồi chuẩn hóa lại."""
+    """Template of each subject: mean of the normalised features, renormalised."""
     uniq = np.unique(subjects)
     t = np.stack([emb[subjects == s].mean(0) for s in uniq])
     return uniq, t / np.linalg.norm(t, axis=1, keepdims=True)
 
 
 def score_probes(probe_emb: np.ndarray, probe_subj: np.ndarray, uniq: np.ndarray, temp: np.ndarray) -> dict:
-    """Điểm cosine của từng ảnh dò với mẫu của mọi người. ``rank`` = 1 nghĩa là đúng người đứng đầu."""
+    """Cosine score of every probe against every template. ``rank`` = 1 means the true subject is first."""
     scores = probe_emb @ temp.T
     col = np.minimum(np.searchsorted(uniq, probe_subj), len(uniq) - 1)
     if not np.array_equal(uniq[col], probe_subj):
-        raise ValueError("có ảnh dò của người không có mẫu đăng ký")
+        raise ValueError("some probes belong to subjects without a template")
     genuine = scores[np.arange(len(scores)), col]
     rank = 1 + (scores > genuine[:, None]).sum(1)
     imp = scores.copy()
@@ -31,7 +31,7 @@ def _hist(x: np.ndarray) -> np.ndarray:
 
 
 def _rates(hg: np.ndarray, hi: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """FRR và FAR tại mỗi ngưỡng (biên trái của từng ô): nhận khi điểm >= ngưỡng."""
+    """FRR and FAR at each threshold (left edge of each bin): accept when score >= threshold."""
     frr = np.concatenate([[0.0], np.cumsum(hg)]) / max(hg.sum(), 1.0)
     far = 1.0 - np.concatenate([[0.0], np.cumsum(hi)]) / max(hi.sum(), 1.0)
     return frr, far
@@ -54,7 +54,7 @@ def eer(genuine: np.ndarray, impostor: np.ndarray) -> float:
 
 
 def subject_hists(scores: np.ndarray, col: np.ndarray, clusters: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Biểu đồ điểm đúng người và sai người, gom theo người của ảnh dò: (uniq, hg[k, BINS], hi[k, BINS])."""
+    """Histograms of genuine and impostor scores, grouped by probe subject: (uniq, hg[k, BINS], hi[k, BINS])."""
     uniq = np.unique(clusters)
     mask = np.zeros(scores.shape, bool)
     mask[np.arange(len(scores)), col] = True
@@ -64,9 +64,9 @@ def subject_hists(scores: np.ndarray, col: np.ndarray, clusters: np.ndarray) -> 
 
 
 def boot_stat(parts: list, fn, n_boot: int = 1000, alpha: float = 0.05, seed: int = 0) -> dict:
-    """Bootstrap theo người cho một số đo tính từ tổng theo người.
+    """Bootstrap over subjects for a metric computed from per-subject sums.
 
-    ``parts``: danh sách mảng có trục đầu là người (cùng thứ tự). ``fn`` nhận các tổng đã lấy mẫu lại và trả về một số.
+    ``parts``: list of arrays whose first axis is the subject (same order). ``fn`` takes the resampled sums and returns a number.
     """
     k = len(parts[0])
     idx = np.random.default_rng(seed).integers(0, k, size=(n_boot, k))

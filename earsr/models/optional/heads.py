@@ -1,13 +1,13 @@
-"""N3: hai đầu ra và cổng điểm ảnh; N1: đầu phụ cấu trúc (chỉ lúc huấn luyện).
+"""N3: two output heads and a pixel-wise gate; N1: auxiliary structure head (training only).
 
-    thân -> đặc trưng F
-            |- đầu trung thực  f_S = up_S(F)
-            |- đầu kết cấu     f_T = up_T(F)
-            `- cổng            G = sigmoid(g([F_up, |f_T - f_S|]) + bias)
+    backbone -> features F
+            |- fidelity head  f_S = up_S(F)
+            |- texture head   f_T = up_T(F)
+            `- gate           G = sigmoid(g([F_up, |f_T - f_S|]) + bias)
     x_hat = G * f_S + (1 - G) * f_T
 
-``gate_bias`` dịch cổng lúc suy luận: giá trị lớn cho bản thiên trung thực (F),
-giá trị nhỏ cho bản thiên sắc nét (P), từ cùng một bộ trọng số.
+``gate_bias`` shifts the gate at inference: large values favour fidelity (F),
+small values favour sharpness (P), with one set of weights.
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from ..span import SPAN
 
 
 class PixelGate(nn.Module):
-    """Cổng theo điểm ảnh ở độ phân giải ra. Nhận đặc trưng LR và |f_T - f_S|."""
+    """Pixel-wise gate at output resolution. Takes the LR features and |f_T - f_S|."""
 
     def __init__(self, feat_ch: int, scale: int, hidden: int = 16):
         super().__init__()
@@ -35,11 +35,11 @@ class PixelGate(nn.Module):
 
 
 class TwoHeadGated(nn.Module):
-    """Thân SPAN với hai đầu ra và một cổng.
+    """SPAN backbone with two output heads and a gate.
 
     ``forward(x, gate=None)``:
-        gate=None      : dùng cổng học được, dịch bởi ``gate_bias``.
-        gate=1.0 / 0.0 : ép cổng; 1 cho đúng f_S, 0 cho đúng f_T (kiểm thử dựa vào đây).
+        gate=None      : use the learned gate, shifted by ``gate_bias``.
+        gate=1.0 / 0.0 : force the gate; 1 gives exactly f_S, 0 gives exactly f_T (the tests rely on this).
     """
 
     def __init__(self, backbone: SPAN, hidden: int = 16):
@@ -64,16 +64,16 @@ class TwoHeadGated(nn.Module):
 
 
 def gate_label(f_s: torch.Tensor, f_t: torch.Tensor, hr: torch.Tensor, tau: float) -> torch.Tensor:
-    """Nhãn cổng có biên τ: 1 (giữ đầu trung thực) ở nơi đầu kết cấu sai hơn đầu
-    trung thực quá τ, ngược lại 0 (cho phép thêm chi tiết). Sai số là L1 trung bình theo kênh."""
+    """Gate label with margin τ: 1 (keep the fidelity head) where the texture head is worse than the
+    fidelity head by more than τ, else 0 (more detail allowed). The error is the channel-mean L1."""
     e_s = (f_s - hr).abs().mean(1, keepdim=True)
     e_t = (f_t - hr).abs().mean(1, keepdim=True)
     return (e_t > e_s + tau).float()
 
 
 class AuxStructureHead(nn.Module):
-    """N1: dự đoán bản đồ nhiệt điểm mốc (hoặc đường viền) từ đặc trưng của thân.
-    Chỉ dùng lúc huấn luyện; gỡ đi không làm đổi đầu ra SR."""
+    """N1: predict landmark heatmaps (or contours) from the backbone features.
+    Used in training only; removing it does not change the SR output."""
 
     def __init__(self, feat_ch: int, n_maps: int, hidden: int = 32):
         super().__init__()

@@ -1,5 +1,5 @@
-"""Chạy thử đầu cuối trên dữ liệu giả: dựng benchmark, chia fold, sinh LR, huấn
-luyện vài bước, chấm, tổng hợp. Bắt lỗi nối giữa các giai đoạn."""
+"""End-to-end trial on synthetic data: build the benchmark, split folds, make LR, train
+a few steps, score, summarise. Catches errors at the joints between stages."""
 import cv2
 import numpy as np
 import pandas as pd
@@ -47,7 +47,7 @@ def test_end_to_end_on_synthetic_data(tmp_path):
     log = pd.read_csv(run / "log.csv")
     assert list(log.step) == [2, 4, 6]
     assert "flat" in curve_is_flat(run / "log.csv")
-    # chạy lại cùng cấu hình: tiếp tục từ checkpoint, không huấn luyện thêm bước nào
+    # running the same configuration again: resumes from the checkpoint without training further
     s2 = train(SPAN(feature_channels=8, n_blocks=2), ds, validate, cfg)
     assert s2["iters"] == 6 and len(pd.read_csv(run / "log.csv")) == 3
 

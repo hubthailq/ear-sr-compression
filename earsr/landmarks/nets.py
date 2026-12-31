@@ -1,12 +1,12 @@
-"""Hai bộ dò điểm mốc tai, cố ý khác họ kiến trúc (bộ dò
-dùng để đo phải khác bộ dò sinh nhãn huấn luyện cho N1).
+"""Two ear landmark detectors, deliberately of different architecture families (the detector
+used for measurement must differ from the one that generates training labels for N1).
 
-HeatmapNet : mã hóa, giải mã kiểu U-Net; ra K bản đồ nhiệt ở 1/2 độ phân giải;
-             toạ độ lấy bằng soft-argmax.
-RegressNet : chuỗi tích chập bước 2, gộp toàn cục, hồi quy thẳng 2K toạ độ.
+HeatmapNet : U-Net style encoder-decoder; outputs K heatmaps at 1/2 resolution;
+             coordinates obtained with soft-argmax.
+RegressNet : stack of stride-2 convolutions, global pooling, direct regression of 2K coordinates.
 
-Cả hai nhận ảnh RGB [0, 1] cỡ cố định ``input_hw`` và có ``predict(x)`` trả về
-toạ độ (B, K, 2) dạng (x, y) theo điểm ảnh của ảnh vào.
+Both take an RGB [0, 1] image of fixed size ``input_hw`` and provide ``predict(x)`` returning
+coordinates (B, K, 2) as (x, y) in input pixels.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ def _cbr(c_in: int, c_out: int, stride: int = 1) -> nn.Sequential:
 
 
 def soft_argmax(hm: torch.Tensor, beta: float = 1.0) -> torch.Tensor:
-    """(B, K, h, w) -> (B, K, 2) toạ độ (x, y) theo điểm ảnh của bản đồ."""
+    """(B, K, h, w) -> (B, K, 2) coordinates (x, y) in map pixels."""
     b, k, h, w = hm.shape
     p = F.softmax(hm.reshape(b, k, -1) * beta, dim=-1).reshape(b, k, h, w)
     xs = torch.arange(w, device=hm.device, dtype=hm.dtype)
@@ -34,7 +34,7 @@ class HeatmapNet(nn.Module):
     def __init__(self, n_points: int = 55, width: int = 32, input_hw: tuple[int, int] = (136, 96)):
         super().__init__()
         if input_hw[0] % 8 or input_hw[1] % 8:
-            raise ValueError("input_hw phải chia hết cho 8")
+            raise ValueError("input_hw must be divisible by 8")
         w = width
         self.n_points, self.input_hw = n_points, tuple(input_hw)
         self.e0 = nn.Sequential(_cbr(3, w), _cbr(w, w))
@@ -44,7 +44,7 @@ class HeatmapNet(nn.Module):
         self.d2 = nn.Sequential(_cbr(12 * w, 4 * w), _cbr(4 * w, 4 * w))
         self.d1 = nn.Sequential(_cbr(6 * w, 2 * w), _cbr(2 * w, 2 * w))
         self.out = nn.Conv2d(2 * w, n_points, 1)
-        self.beta = nn.Parameter(torch.tensor(10.0))   # độ nhọn của soft-argmax, học được
+        self.beta = nn.Parameter(torch.tensor(10.0))   # sharpness of the soft-argmax, learned
 
     def heatmaps(self, x: torch.Tensor) -> torch.Tensor:
         up = lambda t: F.interpolate(t, scale_factor=2, mode="bilinear", align_corners=False)
@@ -54,14 +54,14 @@ class HeatmapNet(nn.Module):
         f3 = self.e3(f2)
         y = self.d2(torch.cat([up(f3), f2], 1))
         y = self.d1(torch.cat([up(y), f1], 1))
-        return self.out(y)                              # ở 1/2 độ phân giải
+        return self.out(y)                              # at 1/2 resolution
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         return self.predict(x)
 
     def predict(self, x: torch.Tensor) -> torch.Tensor:
         c = soft_argmax(self.heatmaps(x), self.beta.clamp(1.0, 100.0))
-        return (c + 0.5) * 2.0 - 0.5                    # về toạ độ ảnh vào (tâm điểm ảnh)
+        return (c + 0.5) * 2.0 - 0.5                    # back to input coordinates (pixel centres)
 
 
 class RegressNet(nn.Module):
@@ -86,7 +86,7 @@ class RegressNet(nn.Module):
         o = self.fc(self.pool(self.body(x))).reshape(x.shape[0], self.n_points, 2)
         h, w = self.input_hw
         scale = torch.tensor([w, h], device=x.device, dtype=o.dtype)
-        return (o + 0.5) * scale - 0.5                  # đầu ra 0 ứng với tâm ảnh
+        return (o + 0.5) * scale - 0.5                  # output 0 corresponds to the image centre
 
 
 ARCHS = {"heatmap": HeatmapNet, "regress": RegressNet}
@@ -94,5 +94,5 @@ ARCHS = {"heatmap": HeatmapNet, "regress": RegressNet}
 
 def build_detector(arch: str, n_points: int = 55, width: int = 32, input_hw=(136, 96)) -> nn.Module:
     if arch not in ARCHS:
-        raise ValueError(f"arch phải thuộc {list(ARCHS)}")
+        raise ValueError(f"arch must be one of {list(ARCHS)}")
     return ARCHS[arch](n_points=n_points, width=width, input_hw=tuple(input_hw))

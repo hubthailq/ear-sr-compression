@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Tinh chỉnh một mô hình trên ảnh tai (một fold của AMI) rồi chấm trên người test của fold đó.
+"""Fine-tune a model on ear images (one AMI fold), then score it on the test subjects of that fold.
 
-Mốc SPAN, giao thức tỉ lệ ngẫu nhiên, fold 2:
+SPAN baseline, random-scale protocol, fold 2:
   python scripts/train.py --exp T6 --backbone span --variant zero --pretrain pub \
       --protocol rand --fold 2 --ami-raw /path/AMI --bench data/bench/ami
 
-Đối chứng N2 (suy giảm ước lượng), thêm ảnh EarVN1.0 nhóm train:
+N2 control (estimated degradation), adding EarVN1.0 images of the train group:
   python scripts/train.py --exp S3 ... --degrade est --degrade-params configs/degrade_estimated.json \
       --extra-dir /path/EarVN1.0 --extra-roles splits/earvn_roles.json --extra-name earvn
 
-Mốc nới rộng cho bằng độ trễ (số kênh lấy từ scripts/match_latency.py), thân bản GAN, thân + LDL:
-  ... --variant zero-c56 --pretrain ps20 --init-ckpt <ckpt tiền huấn luyện>
-  ... --objective gan --init-ckpt <best.pt của thân đã tinh chỉnh> --pretrain pf
+Baseline widened to the same latency (channel count from scripts/match_latency.py), GAN version, backbone + LDL:
+  ... --variant zero-c56 --pretrain ps20 --init-ckpt <pre-trained ckpt>
+  ... --objective gan --init-ckpt <best.pt of the fine-tuned backbone> --pretrain pf
   ... --objective ldl --init-ckpt <...> --pretrain pf
 
-Seed bằng số fold. Checkpoint chọn trên 10 người validation của fold.
-Mỗi lần chạy được ghi vào ``results/runs.csv``.
+The seed equals the fold number. The checkpoint is chosen on the 10 validation subjects of the fold.
+Every run is recorded in ``results/runs.csv``.
 """
 from __future__ import annotations
 
@@ -58,24 +58,24 @@ def parse_args(argv=None):
     ap.add_argument("--backbone", default="span")
     ap.add_argument("--variant", default="zero", help="zero|replicate|reflect[-wide|-deep][-cNN][-bNN]")
     ap.add_argument("--pretrain", default="pub", help="pub | none | psN | pf")
-    ap.add_argument("--init-ckpt", default=None, help="checkpoint khởi tạo (bắt buộc với psN, pf)")
+    ap.add_argument("--init-ckpt", default=None, help="initial checkpoint (required for psN, pf)")
     ap.add_argument("--protocol", default="rand", choices=["native", "fixed", "rand"])
     ap.add_argument("--scale", type=int, default=4)
-    ap.add_argument("--tier", type=int, default=144, help="cỡ của ô đang xét (cho 'fixed')")
+    ap.add_argument("--tier", type=int, default=144, help="size of the cell considered (for 'fixed')")
     ap.add_argument("--degrade", default="bic", help="bic | bicjpegQ | generic | est | jpegmix | jpegu")
-    ap.add_argument("--degrade-params", default=None, help="file tham số cho 'est' và 'jpegmix' (configs/degrade_estimated.json)")
+    ap.add_argument("--degrade-params", default=None, help="parameter file for 'est' and 'jpegmix' (configs/degrade_estimated.json)")
     ap.add_argument("--fold", type=int, required=True)
     ap.add_argument("--ami-raw", required=True)
     ap.add_argument("--bench", required=True)
     ap.add_argument("--folds", default="splits/ami_5fold.json")
     ap.add_argument("--out", default="runs")
     ap.add_argument("--runs-csv", default="results/runs.csv")
-    ap.add_argument("--tag", default="", help="nhãn thêm vào mã lần chạy, ví dụ lr1e-4")
+    ap.add_argument("--tag", default="", help="label added to the run id, e.g. lr1e-4")
     ap.add_argument("--seed", type=int, default=None,
-                    help="seed khác số fold (mặc định seed = fold); mã lần chạy có thêm nhãn sN")
-    ap.add_argument("--force", action="store_true", help="chạy lại dù sổ ghi đã có trạng thái 'done'")
-    ap.add_argument("--print-run-id", action="store_true", help="chỉ in mã lần chạy rồi thoát")
-    # tối ưu
+                    help="seed different from the fold number (default seed = fold); the run id gets the label sN")
+    ap.add_argument("--force", action="store_true", help="run again even if the log says 'done'")
+    ap.add_argument("--print-run-id", action="store_true", help="only print the run id and exit")
+    # optimisation
     ap.add_argument("--objective", default="l1", choices=OBJECTIVES)
     ap.add_argument("--iters", type=int, default=20000)
     ap.add_argument("--batch-size", type=int, default=64)
@@ -88,35 +88,35 @@ def parse_args(argv=None):
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     ap.add_argument("--select-metric", default="psnr", choices=["psnr", "lpips"],
-                    help="số đo validation để chọn checkpoint; mục tiêu có GAN mặc định giữ checkpoint cuối")
+                    help="validation metric used to choose the checkpoint; GAN objectives keep the last checkpoint by default")
     ap.add_argument("--select", default="auto", choices=["auto", "max", "last"])
     ap.add_argument("--val-tiers", type=int, nargs="*", default=None)
-    # dữ liệu thêm
-    ap.add_argument("--extra-dir", nargs="*", default=[], help="thư mục ảnh thêm (root/<người>/<ảnh>)")
-    ap.add_argument("--extra-roles", default=None, help="file vai theo người; chỉ lấy người có vai --extra-role")
+    # extra data
+    ap.add_argument("--extra-dir", nargs="*", default=[], help="folders of extra images (root/<subject>/<image>)")
+    ap.add_argument("--extra-roles", default=None, help="subject role file; only subjects with role --extra-role are used")
     ap.add_argument("--extra-role", default="train")
-    ap.add_argument("--extra-name", default="extra", help="tên ngắn đưa vào mã lần chạy")
+    ap.add_argument("--extra-name", default="extra", help="short name put into the run id")
     ap.add_argument("--extra-min-downscale", type=float, default=2.0)
     ap.add_argument("--extra-prob", type=float, default=None)
     ap.add_argument("--photo-aug", type=float, default=0.75,
-                    help="xác suất đổi độ sáng, tông và màu của ảnh HR trước khi suy giảm (0 để tắt). Bật theo mặc định: "
-                         "tinh chỉnh chỉ trên AMI mà không có nó cho mô hình hỏng trên ảnh có vùng sáng")
-    ap.add_argument("--no-stress", action="store_true", help="bỏ phép thử ảnh sáng sau khi huấn luyện")
+                    help="probability of changing brightness, gamma and colour of the HR image before degradation (0 to disable). On by default: "
+                         "fine-tuning on AMI alone without it gives a model that fails on images with bright regions")
+    ap.add_argument("--no-stress", action="store_true", help="skip the bright-image test after training")
     # N1
-    ap.add_argument("--landmarks", default=None, help=".npz: paths (đường dẫn ảnh), points (N, K, 2)")
+    ap.add_argument("--landmarks", default=None, help=".npz: paths (image paths), points (N, K, 2)")
     ap.add_argument("--aux-mode", default="heatmap", choices=["heatmap", "points"])
     ap.add_argument("--aux-sigma", type=float, default=1.0)
     ap.add_argument("--w-aux", type=float, default=0.1)
-    # N3 và GAN
+    # N3 and GAN
     ap.add_argument("--tau", type=float, default=0.02)
     ap.add_argument("--w-gan", type=float, default=0.1)
     ap.add_argument("--w-percep", type=float, default=1.0)
     ap.add_argument("--lr-d", type=float, default=1e-4)
-    # chấm test
+    # test scoring
     ap.add_argument("--eval-tiers", type=int, nargs="*", default=None)
     ap.add_argument("--no-test", action="store_true")
     ap.add_argument("--no-perceptual", action="store_true")
-    ap.add_argument("--ridge", action="store_true", help="thêm bảng kiểm tra gờ vào số đo test")
+    ap.add_argument("--ridge", action="store_true", help="add the ridge table to the test metrics")
     return ap.parse_args(argv)
 
 
@@ -133,15 +133,15 @@ def extra_paths(a) -> list:
             if roles is None or roles.get(p.parent.name) == a.extra_role:
                 out.append(p)
     if a.extra_dir and not out:
-        raise SystemExit("--extra-dir không cho ảnh nào (kiểm tra --extra-roles và --extra-role)")
+        raise SystemExit("--extra-dir gives no image (check --extra-roles and --extra-role)")
     return out
 
 
 def main(argv=None) -> dict:
     a = parse_args(argv)
     if a.fold in (1, 5) and a.exp.upper().startswith(("T4", "T5", "T6", "LR")):
-        raise SystemExit("fold 1 và 5 là hai fold giữ kín: các phép thử quyết định và việc dò tốc độ học "
-                         "chỉ chạy trên fold 2, 3, 4")
+        raise SystemExit("folds 1 and 5 are held out: decision tests and the learning-rate search "
+                         "run on folds 2, 3, 4 only")
     tags = [t for t in ([] if a.objective == "l1" else [a.objective]) + ([f"x{a.extra_name}"] if a.extra_dir else [])
             + ([a.tag] if a.tag else []) + ([f"s{a.seed}"] if a.seed is not None else []) if t]
     variant_id = "+".join([a.variant] + tags)
@@ -152,23 +152,23 @@ def main(argv=None) -> dict:
     if a.print_run_id:
         print(rid)
         return {"run_id": str(rid)}
-    # Mã lần chạy không chứa mọi siêu tham số. Nếu thư mục đã có một lần chạy với siêu tham số khác,
-    # dừng lại thay vì lặng lẽ tiếp tục từ checkpoint của cấu hình kia.
+    # The run id does not encode every hyperparameter. If the folder already holds a run with different hyperparameters,
+    # stop instead of silently resuming from the checkpoint of the other configuration.
     hp = {k: getattr(a, k) for k in HPARAMS}
     old_cfg = run_dir / "config.json"
     if old_cfg.exists() and not a.force:
         old = json.loads(old_cfg.read_text()).get("extra", {}).get("hparams")
         diff = {k: (old.get(k), v) for k, v in hp.items() if old is not None and old.get(k) != v}
         if diff:
-            raise SystemExit(f"{rid}: thư mục đã có lần chạy với siêu tham số khác {diff}. "
-                             "Thêm --tag để tạo mã mới, hoặc --force để ghi tiếp vào thư mục này.")
+            raise SystemExit(f"{rid}: the folder already holds a run with different hyperparameters {diff}. "
+                             "Add --tag to create a new id, or --force to write into this folder anyway.")
     if not a.force and runlog.status_of(a.runs_csv, str(rid)) == "done" and (run_dir / "summary.json").exists():
-        print(f"bỏ qua {rid}: sổ ghi đã có trạng thái 'done' (dùng --force để chạy lại)")
+        print(f"skipping {rid}: the log already says 'done' (use --force to run again)")
         return {"run_id": str(rid), "skipped": True}
     folds = load_folds(a.folds)
     params = DegradeParams.load(a.degrade_params) if a.degrade_params else None
     if needs_params(a.degrade) and params is None:
-        raise SystemExit(f"--degrade {a.degrade} cần --degrade-params")
+        raise SystemExit(f"--degrade {a.degrade} needs --degrade-params")
     lr_params = params if needs_params(a.degrade) else None
     rand_params = params if needs_params(a.degrade) or a.degrade == "generic" else None
     have = {r["tier"] for r in read_manifest(Path(a.bench) / "manifest.csv")}
@@ -178,32 +178,32 @@ def main(argv=None) -> dict:
     for t in sorted(set(val_tiers) | set(eval_tiers)):
         build_lr_set(a.bench, t, a.scale, a.degrade, params=lr_params)
 
-    # ---- mô hình và mục tiêu
+    # ---- model and objective
     is_n3 = a.objective.startswith("n3")
     if is_n3:
         if a.backbone != "span":
-            raise SystemExit("N3 chỉ hỗ trợ thân span")
+            raise SystemExit("N3 supports the span backbone only")
         if a.objective == "n3s2":
             if not a.init_ckpt:
-                raise SystemExit("n3s2 cần --init-ckpt là best.pt của giai đoạn 1")
+                raise SystemExit("n3s2 needs --init-ckpt set to the best.pt of stage 1")
             model = build_n3(a.variant, a.scale)
             model.load_state_dict(torch.load(a.init_ckpt, map_location="cpu", weights_only=False)["model"])
         else:
             if a.objective == "n3s1A" and not a.init_ckpt:
-                raise SystemExit("n3s1A cần --init-ckpt là thân đã tinh chỉnh")
+                raise SystemExit("n3s1A needs --init-ckpt set to the fine-tuned backbone")
             model = build_n3(a.variant, a.scale, a.init_ckpt)
     else:
         model = build_trainable(a.backbone, a.variant, a.pretrain, a.scale, a.init_ckpt)
     lm = load_landmarks(a.landmarks) if a.landmarks else None
     if a.objective == "aux" and lm is None:
-        raise SystemExit("--objective aux cần --landmarks")
+        raise SystemExit("--objective aux needs --landmarks")
     adv = dict(w_gan=a.w_gan, w_percep=a.w_percep, lr_d=a.lr_d)
     n_maps = (next(iter(lm.values())).shape[0] if a.aux_mode == "heatmap" else 1) if lm else 0
     obj_kw = {"gan": adv, "ldl": adv, "n3s1A": adv, "n3s1B": adv, "n3s2": {"tau": a.tau},
               "aux": {"n_maps": n_maps, "w_aux": a.w_aux}}.get(a.objective, {})
     objective = make_objective(a.objective, model, **obj_kw)
 
-    # ---- dữ liệu
+    # ---- data
     ds_kw = {}
     if a.objective == "aux":
         ds_kw = dict(landmarks=lm, n_landmarks=next(iter(lm.values())).shape[0], aux_mode=a.aux_mode,
@@ -220,7 +220,7 @@ def main(argv=None) -> dict:
 
         perc = PerceptualMetrics(a.device)
         if not perc.available:
-            print(f"không có số đo cảm nhận: {perc.reason}")
+            print(f"no perceptual metric: {perc.reason}")
             perc = None
     validate = make_validator(a.bench, a.folds, a.fold, a.scale, tuple(val_tiers), a.degrade, a.device,
                               metric=a.select_metric, perceptual=perc)
@@ -240,7 +240,7 @@ def main(argv=None) -> dict:
     runlog.record(a.runs_csv, str(rid), "running", exp=a.exp, fold=a.fold, objective=a.objective)
     try:
         summary = train(model, train_set, validate, cfg, objective)
-        print(summary, f"| tỉ lệ tham số được học: {trainable_fraction(model):.3f}")
+        print(summary, f"| fraction of trainable parameters: {trainable_fraction(model):.3f}")
         out = dict(summary)
         if not a.no_stress:
             out.update(stress(a, run_dir, model, val_tiers, rand_params))
@@ -255,7 +255,7 @@ def main(argv=None) -> dict:
 
 
 def stress(a, run_dir: Path, model, val_tiers, params) -> dict:
-    """Phép thử ảnh sáng trên checkpoint đã chọn (earsr/eval/stress.py). Chỉ báo động, không chọn checkpoint."""
+    """Bright-image test on the selected checkpoint (earsr/eval/stress.py). An alarm only; does not select the checkpoint."""
     from earsr.device import full_precision
     from earsr.eval.stress import brightness_stress, describe
 
@@ -272,14 +272,14 @@ def stress(a, run_dir: Path, model, val_tiers, params) -> dict:
     res = brightness_stress(predict, hrs, a.scale, a.degrade, params)
     with open(run_dir / "stress.json", "w") as f:
         json.dump(res, f, indent=1)
-    print(("" if res["stable"] else "CẢNH BÁO: ") + "phép thử ảnh sáng: " + describe(res), flush=True)
+    print(("" if res["stable"] else "WARNING: ") + "bright-image test: " + describe(res), flush=True)
     return {"stress_stable": res["stable"], "stress_psnr_y": round(res["model"][-1], 3),
             "stress_bicubic_psnr_y": round(res["bicubic"][-1], 3), "stress_gain": res["gains"][-1],
             "stress_gap_drop": round(res["gap_drop"], 3), "stress_n_broken": sum(res["n_broken"])}
 
 
 def test(a, rid, run_dir: Path, model, folds, eval_tiers, val_tiers, perc) -> dict:
-    """Chấm trên người test của fold, bằng checkpoint đã chọn theo validation."""
+    """Score on the test subjects of the fold with the checkpoint chosen on validation."""
     best = torch.load(run_dir / "ckpt" / "best.pt", map_location="cpu", weights_only=False)
     model.load_state_dict(best["model"])
     model = model.to(a.device).eval()
@@ -295,7 +295,7 @@ def test(a, rid, run_dir: Path, model, folds, eval_tiers, val_tiers, perc) -> di
                                                                a.degrade), a.scale)
             with open(run_dir / "operating_points.json", "w") as f:
                 json.dump(ops, f, indent=1)
-            print(f"điểm vận hành (chọn trên validation): F={ops['F']}  P={ops['P']}")
+            print(f"operating points (chosen on validation): F={ops['F']}  P={ops['P']}")
             points = {f"_op{k}": {"gate_bias": ops[k]} for k in ("F", "P") if ops[k] is not None}
         points.update({"_headS": {"gate": 1.0}, "_headT": {"gate": 0.0}})
         points.pop("", None)
@@ -325,7 +325,7 @@ def test(a, rid, run_dir: Path, model, folds, eval_tiers, val_tiers, perc) -> di
 
             d = pd.read_csv(out, dtype={"subject": str})
             res[f"test_psnr_y_hr{t}{suffix}"] = round(float(d.psnr_y.mean()), 4)
-            print(f"{out.name}: {len(d)} ảnh test, PSNR-Y {d.psnr_y.mean():.3f}"
+            print(f"{out.name}: {len(d)} test images, PSNR-Y {d.psnr_y.mean():.3f}"
                   + (f", LPIPS {d.lpips.mean():.4f}" if "lpips" in d else ""))
     return res
 

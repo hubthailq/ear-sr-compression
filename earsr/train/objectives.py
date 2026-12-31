@@ -1,14 +1,14 @@
-"""Mục tiêu huấn luyện. Vòng lặp ở ``trainer.train`` chỉ gọi giao diện này, nên
-mọi cách huấn luyện (L1, GAN, LDL, đầu phụ N1, hai giai đoạn của N3) dùng chung
-một vòng lặp, một cách lưu checkpoint và một cách chọn checkpoint.
+"""Training objectives. The loop in ``trainer.train`` calls this interface only, so that
+every training scheme (L1, GAN, LDL, the N1 auxiliary head, the two stages of N3) shares
+one loop, one way of saving checkpoints and one way of choosing them.
 
-    L1Objective        mốc phải vượt; mọi thân N5b
-    GanObjective       "thân bản GAN" (L1 + cảm nhận + GAN); w_ldl > 0 cho "thân + LDL"
-    AuxObjective       N1: L1 + đầu phụ dự đoán bản đồ điểm mốc (gỡ lúc suy luận)
-    N3HeadsObjective   N3 giai đoạn 1: đầu trung thực (L1) và đầu kết cấu (L1 + cảm nhận + GAN)
-    N3GateObjective    N3 giai đoạn 2: chỉ học cổng, nhãn có biên τ
+    L1Objective        the baseline to beat; every N5b backbone
+    GanObjective       "GAN version of the backbone" (L1 + perceptual + GAN); w_ldl > 0 for "backbone + LDL"
+    AuxObjective       N1: L1 + auxiliary head predicting landmark maps (removed at inference)
+    N3HeadsObjective   N3 stage 1: fidelity head (L1) and texture head (L1 + perceptual + GAN)
+    N3GateObjective    N3 stage 2: train the gate only, labels with margin τ
 
-CHƯA HUẤN LUYỆN THẬT với mục tiêu nào ngoài L1 (và L1 cũng mới chạy vài bước).
+NOT TRAINED FOR REAL with any objective other than L1 (and L1 has run for a few steps only).
 """
 from __future__ import annotations
 
@@ -23,14 +23,14 @@ from .losses import PerceptualLoss, UNetDiscriminatorSN, gan_loss, ldl_loss
 
 class Objective:
     name = "l1"
-    select = "max"            # "max": giữ checkpoint có validate() cao nhất; "last": giữ checkpoint cuối
+    select = "max"            # "max": keep the checkpoint with the highest validate(); "last": keep the last checkpoint
     supports_amp = False
 
     def to(self, device: str) -> "Objective":
         return self
 
     def prepare(self, model: nn.Module) -> None:
-        """Đóng băng hoặc mở tham số của ``model`` trước khi tạo bộ tối ưu."""
+        """Freeze or unfreeze parameters of ``model`` before the optimiser is created."""
 
     def parameters(self, model: nn.Module) -> list:
         return [p for p in model.parameters() if p.requires_grad]
@@ -57,7 +57,7 @@ class L1Objective(Objective):
 
 
 class _Adversarial:
-    """Phần dùng chung của các mục tiêu có GAN: bộ phân biệt, loss cảm nhận, bước D."""
+    """Parts shared by the GAN objectives: discriminator, perceptual loss, D step."""
 
     def _init_adv(self, w_percep: float, w_gan: float, lr_d: float, d_feat: int, percep_pretrained: bool):
         self.w_percep, self.w_gan = w_percep, w_gan
@@ -112,8 +112,8 @@ class _Adversarial:
 
 
 class GanObjective(_Adversarial, Objective):
-    """L1 + cảm nhận + GAN (trọng số của Real-ESRGAN: 1, 1, 0,1). ``w_ldl`` > 0
-    thêm loss artifact của LDL (cần EMA bật trong TrainConfig)."""
+    """L1 + perceptual + GAN (Real-ESRGAN weights: 1, 1, 0.1). ``w_ldl`` > 0
+    adds the LDL artefact loss (needs EMA enabled in TrainConfig)."""
 
     name, select = "gan", "last"
 
@@ -137,7 +137,7 @@ class GanObjective(_Adversarial, Objective):
         total = self.w_pix * l_pix + self._adv_terms(sr, hr, logs)
         if self.w_ldl > 0:
             if ema_model is None:
-                raise RuntimeError("LDL cần mô hình EMA: đặt TrainConfig.ema > 0")
+                raise RuntimeError("LDL needs an EMA model: set TrainConfig.ema > 0")
             with torch.no_grad():
                 sr_ema = ema_model(lr)
             l_ldl = ldl_loss(sr, hr, sr_ema)
@@ -149,14 +149,14 @@ class GanObjective(_Adversarial, Objective):
 def _span_of(model: nn.Module) -> SPAN:
     if isinstance(model, SPAN):
         return model
-    raise TypeError("mục tiêu này cần thân SPAN (có forward_features và upsampler)")
+    raise TypeError("this objective needs a SPAN backbone (with forward_features and upsampler)")
 
 
 class AuxObjective(Objective):
-    """N1: L1 cộng loss của đầu phụ cấu trúc. Lô có dạng (lr, hr, bản đồ, có_nhãn).
+    """N1: L1 plus the loss of the auxiliary structure head. Batches are (lr, hr, maps, has_label).
 
-    Đầu phụ nằm trong mục tiêu, không nằm trong mô hình: checkpoint của mô hình
-    là thân SPAN thường, nên "gỡ đầu phụ lúc suy luận" không cần làm gì.
+    The auxiliary head lives in the objective, not in the model: the model checkpoint
+    is an ordinary SPAN backbone, so "removing the head at inference" needs nothing.
     """
 
     name = "aux"
@@ -190,11 +190,11 @@ class AuxObjective(Objective):
 
 
 class N3HeadsObjective(_Adversarial, Objective):
-    """N3, giai đoạn 1. Mô hình là ``TwoHeadGated``; cổng chưa dùng.
+    """N3, stage 1. The model is ``TwoHeadGated``; the gate is not used yet.
 
-    config 'A': thân và đầu trung thực đóng băng (đã tinh chỉnh từ trước); chỉ
-                đầu kết cấu học. Đầu trung thực giữ nguyên PSNR của thân.
-    config 'B': thân và hai đầu học chung.
+    config 'A': backbone and fidelity head frozen (already fine-tuned); only the
+                texture head learns. The fidelity head keeps the PSNR of the backbone.
+    config 'B': backbone and both heads learn together.
     """
 
     name, select = "n3s1", "last"
@@ -202,7 +202,7 @@ class N3HeadsObjective(_Adversarial, Objective):
     def __init__(self, config: str = "A", w_pix_t: float = 1.0, w_percep: float = 1.0, w_gan: float = 0.1,
                  lr_d: float = 1e-4, d_feat: int = 64, percep_pretrained: bool = True):
         if config not in ("A", "B"):
-            raise ValueError("config phải là 'A' hoặc 'B'")
+            raise ValueError("config must be 'A' or 'B'")
         self.config, self.w_pix_t = config, w_pix_t
         self._init_adv(w_percep, w_gan, lr_d, d_feat, percep_pretrained)
 
@@ -212,13 +212,13 @@ class N3HeadsObjective(_Adversarial, Objective):
 
     def prepare(self, model):
         if not isinstance(model, TwoHeadGated):
-            raise TypeError("N3 cần mô hình TwoHeadGated")
+            raise TypeError("N3 needs a TwoHeadGated model")
         for p in model.parameters():
             p.requires_grad_(False)
         train_parts = [model.head_t] + ([model.backbone] if self.config == "B" else [])
         for part in train_parts:
             for n, p in part.named_parameters():
-                if "eval_conv" not in n:   # eval_conv là bản gộp, không phải tham số học
+                if "eval_conv" not in n:   # eval_conv is the merged form, not a learnable parameter
                     p.requires_grad_(True)
 
     def loss(self, model, batch, step, ema_model=None):
@@ -237,8 +237,8 @@ class N3HeadsObjective(_Adversarial, Objective):
 
 
 class N3GateObjective(Objective):
-    """N3, giai đoạn 2: chỉ cổng học. Nhãn = 1 (giữ đầu trung thực) ở nơi đầu kết
-    cấu sai hơn đầu trung thực quá ``tau`` (sai số L1 theo điểm ảnh, dải [0, 1])."""
+    """N3, stage 2: only the gate learns. Label = 1 (keep the fidelity head) where the texture
+    head is worse than the fidelity head by more than ``tau`` (per-pixel L1 error, range [0, 1])."""
 
     name, select = "n3s2", "last"
 
@@ -247,7 +247,7 @@ class N3GateObjective(Objective):
 
     def prepare(self, model):
         if not isinstance(model, TwoHeadGated):
-            raise TypeError("N3 cần mô hình TwoHeadGated")
+            raise TypeError("N3 needs a TwoHeadGated model")
         for p in model.parameters():
             p.requires_grad_(False)
         for p in model.gate.parameters():
@@ -262,7 +262,7 @@ class N3GateObjective(Objective):
 
 
 def make_objective(name: str, model: nn.Module | None = None, **kw) -> Objective:
-    """Tạo mục tiêu theo tên: l1 | gan | ldl | aux | n3s1A | n3s1B | n3s2."""
+    """Create an objective by name: l1 | gan | ldl | aux | n3s1A | n3s1B | n3s2."""
     if name == "l1":
         return L1Objective()
     if name == "gan":
@@ -276,4 +276,4 @@ def make_objective(name: str, model: nn.Module | None = None, **kw) -> Objective
         return N3HeadsObjective(config=name[-1], **kw)
     if name == "n3s2":
         return N3GateObjective(**kw)
-    raise ValueError(f"không có mục tiêu '{name}'")
+    raise ValueError(f"no objective '{name}'")

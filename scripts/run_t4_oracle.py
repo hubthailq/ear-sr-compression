@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""T4: cổng oracle so với đường trộn, trên ô chính, người test của fold 2, 3, 4. Không huấn luyện.
+"""T4: oracle gate against the blending line, in the main cell, on the test subjects of folds 2, 3, 4. No training.
 
   python scripts/run_t4_oracle.py --bench data/bench/ami --fs rrdb_psnr --ft esrgan --out results/t4
 
-``--fs``, ``--ft``: tên mô hình trong kho, hoặc thư mục lần chạy của train.py
-(ví dụ thân tinh chỉnh L1 và thân bản GAN, khi đã có). Cần LPIPS (pip install lpips).
-Ghi ``<out>/t4_per_image.csv`` và ``<out>/t4_summary.json``.
+``--fs``, ``--ft``: registry model names, or run folders of train.py
+(e.g. the L1 fine-tuned backbone and its GAN version, once they exist). Needs LPIPS (pip install lpips).
+Writes ``<out>/t4_per_image.csv`` and ``<out>/t4_summary.json``.
 """
 from __future__ import annotations
 
@@ -39,7 +39,7 @@ def predictor(spec: str, scale: int, device: str):
 
 
 def run(bench, tier, scale, kind, fs, ft, subjects, perceptual, limit=None) -> pd.DataFrame:
-    """``fs``, ``ft``: hàm lr -> sr. Trả về bảng theo (ảnh, method, param)."""
+    """``fs``, ``ft``: lr -> sr functions. Returns a table by (image, method, param)."""
     bench = Path(bench)
     rows = [r for r in read_manifest(bench / "manifest.csv") if r["tier"] == tier and r["subject"] in subjects]
     if limit:
@@ -73,13 +73,13 @@ def main(argv=None) -> dict:
     ap.add_argument("--limit", type=int, default=None)
     a = ap.parse_args(argv)
     if set(a.use_folds) & {1, 5}:
-        raise SystemExit("fold 1 và 5 là hai fold giữ kín; T4 chỉ chạy trên fold 2, 3, 4")
+        raise SystemExit("folds 1 and 5 are held out; T4 runs on folds 2, 3, 4 only")
     crit = yaml.safe_load(Path(a.criteria).read_text())["N3"]
     folds = load_folds(a.folds)["folds"]
     subjects = {s for f in a.use_folds for s in folds[str(f)]["test"]}
     perc = PerceptualMetrics(a.device)
     if a.metric not in perc.available:
-        raise SystemExit(f"T4 cần số đo '{a.metric}': {perc.reason}")
+        raise SystemExit(f"T4 needs the metric '{a.metric}': {perc.reason}")
     build_lr_set(a.bench, a.tier, a.scale, a.kind)
     df = run(a.bench, a.tier, a.scale, a.kind, predictor(a.fs, a.scale, a.device), predictor(a.ft, a.scale, a.device),
              subjects, perc, a.limit)
@@ -90,9 +90,9 @@ def main(argv=None) -> dict:
     s.update(fs=a.fs, ft=a.ft, tier=a.tier, scale=a.scale, kind=a.kind, folds=a.use_folds, perceptual=perc.info)
     (out / "t4_summary.json").write_text(json.dumps(s, indent=1, ensure_ascii=False))
     for r in s.get("oracles", []):
-        print(f"{r['oracle']:22s} PSNR {r['psnr_y']:.2f}  {a.metric} {r[a.metric]:.4f}  đường trộn {r[f'blend_{a.metric}_same_psnr']:.4f}  "
-              f"hơn {r['gain']:+.1%} [{r['gain_lo']:+.1%}, {r['gain_hi']:+.1%}]  {'ĐẠT' if r['pass'] else ''}")
-    print("Quyết định:", s.get("decision", s.get("error")))
+        print(f"{r['oracle']:22s} PSNR {r['psnr_y']:.2f}  {a.metric} {r[a.metric]:.4f}  blending line {r[f'blend_{a.metric}_same_psnr']:.4f}  "
+              f"gain {r['gain']:+.1%} [{r['gain_lo']:+.1%}, {r['gain_hi']:+.1%}]  {'PASS' if r['pass'] else ''}")
+    print("Decision:", s.get("decision", s.get("error")))
     return s
 
 

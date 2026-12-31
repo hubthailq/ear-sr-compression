@@ -1,4 +1,4 @@
-# Chép từ https://github.com/Amazingren/NTIRE2026_ESR (models/team15_DSCF_Fused.py), giấy phép MIT. Không sửa kiến trúc.
+# Copied from https://github.com/Amazingren/NTIRE2026_ESR (models/team15_DSCF_Fused.py), MIT licence. Architecture unchanged.
 from collections import OrderedDict
 import torch
 import torch.nn as nn

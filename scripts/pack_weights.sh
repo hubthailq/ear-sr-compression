@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Đóng gói trọng số đã huấn luyện của mọi lần chạy có kết quả trong results/, để lưu trữ cùng bài.
-# Danh sách lần chạy lấy từ chính các file kết quả, không chọn tay:
-#   - mô hình SR: tiền tố "<mã lần chạy>__" của file kết quả theo ảnh, và khóa "runs" trong meta.json;
-#   - bộ nhận dạng: khóa "recognizer" trong meta.json của results/recog*.
-# Mỗi lần chạy SR lấy config.json, ckpt/best.pt và stress.json (không lấy last.pt, chỉ để chạy tiếp);
-# mỗi bộ nhận dạng lấy ckpt.pt và train_log.json. Thiếu file nào thì dừng và in tên.
-# Dùng (từ gốc repo, trên máy có runs/):  bash scripts/pack_weights.sh [earsr_weights.tar.gz]
-# Biến môi trường: RUNS (mặc định runs); RES (mặc định results); PYTHON;
-#                  SKIP_DINOV2=1 bỏ các bộ nhận dạng DINOv2 (lớn; chỉ dùng ở phần bổ sung).
+# Pack the trained weights of every run that has results in results/, to be archived with the paper.
+# The list of runs is taken from the result files themselves, not chosen by hand:
+#   - SR models: the "<run id>__" prefix of per-image result files, and the "runs" key of meta.json;
+#   - recognisers: the "recognizer" key of meta.json under results/recog*.
+# Each SR run contributes config.json, ckpt/best.pt and stress.json (not last.pt, which only serves to resume);
+# each recogniser contributes ckpt.pt and train_log.json. If any file is missing, stop and print its name.
+# Usage (from the repository root, on a machine with runs/):  bash scripts/pack_weights.sh [earsr_weights.tar.gz]
+# Environment variables: RUNS (default runs); RES (default results); PYTHON;
+#                        SKIP_DINOV2=1 skips the DINOv2 recognisers (large; used in the supplement only).
 set -euo pipefail
 OUT="${1:-earsr_weights.tar.gz}"
 PY="${PYTHON:-python}"; command -v "$PY" >/dev/null 2>&1 || PY=python3
 RUNS="${RUNS:-runs}"; RES="${RES:-results}"
-[ -e "$OUT" ] && { echo "LỖI: $OUT đã tồn tại" >&2; exit 1; }
-[ -d "$RUNS" ] && [ -d "$RES" ] || { echo "LỖI: cần thư mục $RUNS và $RES (chạy từ gốc repo)" >&2; exit 1; }
+[ -e "$OUT" ] && { echo "ERROR: $OUT already exists" >&2; exit 1; }
+[ -d "$RUNS" ] && [ -d "$RES" ] || { echo "ERROR: folders $RUNS and $RES are needed (run from the repository root)" >&2; exit 1; }
 STAGE="$(mktemp -d)"; trap 'rm -rf "$STAGE"' EXIT
 "$PY" - "$RUNS" "$RES" "$STAGE/earsr_weights" "${SKIP_DINOV2:-0}" <<'EOF'
 import csv, hashlib, json, re, shutil, sys
@@ -39,14 +39,14 @@ status = {}
 if (res / "runs.csv").is_file():
     status = {r["run_id"]: r["status"] for r in csv.DictReader(open(res / "runs.csv"))}
 
-want = []   # (mã lần chạy, loại, file tương đối trong thư mục lần chạy, bắt buộc)
+want = []   # (run id, kind, file relative to the run folder, required)
 for rid in sorted(sr):
     want += [(rid, "sr", "config.json", True), (rid, "sr", "ckpt/best.pt", True), (rid, "sr", "stress.json", False)]
 for rid in sorted(rec):
     want += [(rid, "recogniser", "ckpt.pt", True), (rid, "recogniser", "train_log.json", False)]
 missing = [f"{runs / rid / p}" for rid, _, p, req in want if req and not (runs / rid / p).is_file()]
 if missing:
-    print("LỖI: thiếu file:", *missing, sep="\n  ", file=sys.stderr)
+    print("ERROR: missing files:", *missing, sep="\n  ", file=sys.stderr)
     sys.exit(1)
 
 rows, total = [], 0
@@ -72,7 +72,7 @@ with open(dst / "MANIFEST.tsv", "w") as fh:
     "Recognisers: runs/RECOG_*/ckpt.pt, loaded with --recognizer in scripts/recog_eval.py.\n"
     "MANIFEST.tsv lists every file with its size and SHA-256. Runs with run_status 'excluded' are the\n"
     "AMI-only fine-tuning runs reported as a failure case; they are kept so that this result can be checked.\n")
-print(f"{len(sr)} lần chạy SR, {len(rec)} bộ nhận dạng, {len(rows)} file, {total / 1e6:.1f} MB trước khi nén")
+print(f"{len(sr)} SR runs, {len(rec)} recognisers, {len(rows)} files, {total / 1e6:.1f} MB before compression")
 EOF
 tar -czf "$OUT" -C "$STAGE" earsr_weights
-echo "đã ghi $OUT ($(du -h "$OUT" | cut -f1)); danh sách file và SHA-256 trong earsr_weights/MANIFEST.tsv"
+echo "written $OUT ($(du -h "$OUT" | cut -f1)); file list and SHA-256 in earsr_weights/MANIFEST.tsv"

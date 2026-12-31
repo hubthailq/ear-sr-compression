@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
-"""Áp tiêu chí đạt ghi trước (configs/criteria.yaml) lên các bảng số đo theo từng ảnh.
-Kết quả được in ra và ghi vào ``results/criteria/<tên>.json``.
+"""Apply the success criteria fixed in advance (configs/criteria.yaml) to per-image metric tables.
+The result is printed and written to ``results/criteria/<name>.json``.
 
-Mỗi nhóm file là các file CSV số đo theo từng ảnh của MỘT phương pháp (thường một file mỗi fold).
+Each file group is the set of per-image metric CSV files of ONE method (usually one file per fold).
 
-  # N5b (b): biến thể so với thân tham chiếu, cùng ngân sách tiền huấn luyện
+  # N5b (b): variant against the reference backbone, same pre-training budget
   python scripts/check_criteria.py n5b-gain --a runs/T6_span-replicate_ps20_*/test_hr144_x4_bic.csv \
                                            --b runs/T6_span-zero_ps20_*/test_hr144_x4_bic.csv
-  # N5b (c): phép thử tương tác
+  # N5b (c): interaction test
   python scripts/check_criteria.py n5b-interaction --a VAR_SMALL.csv --b REF_SMALL.csv --a2 VAR_LARGE.csv --b2 REF_LARGE.csv
-  # so sánh bất kỳ (a − b), ví dụ mô hình đề xuất so với mốc phải vượt
+  # any comparison (a − b), e.g. the proposed model against the baseline to beat
   python scripts/check_criteria.py gain --a ... --b ... --metric lpips
-  # N1 (cần evaluate.py --landmark-ckpt --ridge)
+  # N1 (needs evaluate.py --landmark-ckpt --ridge)
   python scripts/check_criteria.py n1 --a AUX*.csv --b BASE*.csv --control CONTROL*.csv
-  # N5a: giao thức (lặp lại --tier cho từng cỡ)
+  # N5a: protocol (repeat --tier for each size)
   python scripts/check_criteria.py n5a --tier 96 --a RAND96*.csv --b FIXED96*.csv --tier 144 --a ... --b ... --tier 192 --a ... --b ...
   # N3
   python scripts/check_criteria.py n3 --a P*.csv --b BASE*.csv --blend BLEND*.csv --ldl LDL*.csv
-  # bản thiên trung thực
+  # fidelity-leaning version
   python scripts/check_criteria.py fidelity --a F*.csv --b BASE*.csv
 """
 from __future__ import annotations
@@ -57,19 +57,19 @@ def main(argv=None) -> dict:
         r = C.n5b_variant_gain(A, B, crit, a.metric)
     elif a.what == "n5b-interaction":
         if not (a.a2 and a.b2):
-            raise SystemExit("cần --a2 và --b2 (điều kiện ảnh vào lớn)")
+            raise SystemExit("--a2 and --b2 are required (the large-input condition)")
         r = C.n5b_interaction(A, B, a.a2, a.b2, a.metric)
     elif a.what == "n5a":
         if not a.tier or len(a.tier) != len(a.a) or len(a.tier) != len(a.b):
-            raise SystemExit("n5a: mỗi --tier đi kèm một --a và một --b")
+            raise SystemExit("n5a: every --tier needs one --a and one --b")
         r = C.n5a_protocol(dict(zip(a.tier, a.a)), dict(zip(a.tier, a.b)), crit, metric=a.metric)
     elif a.what == "n1":
         if not a.control:
-            raise SystemExit("n1 cần --control (nhánh 'thân + ảnh thêm, không nhãn')")
+            raise SystemExit("n1 needs --control (the 'backbone + extra images, no labels' arm)")
         r = C.n1_aux_head(A, B, a.control, crit)
     elif a.what == "n3":
         if not (a.blend and a.ldl):
-            raise SystemExit("n3 cần --blend và --ldl")
+            raise SystemExit("n3 needs --blend and --ldl")
         r = C.n3_gate(A, B, a.blend, a.ldl, crit)
     else:
         r = C.fidelity_point(A, B, crit)
@@ -81,7 +81,7 @@ def main(argv=None) -> dict:
     (out / f"{name}.json").write_text(json.dumps(r, indent=1, ensure_ascii=False, default=str))
     print(json.dumps(r, indent=1, ensure_ascii=False, default=str))
     if "pass" in r:
-        print("KẾT LUẬN:", {True: "ĐẠT", False: "KHÔNG ĐẠT", None: "THIẾU DỮ LIỆU"}[r["pass"]])
+        print("CONCLUSION:", {True: "PASS", False: "FAIL", None: "MISSING DATA"}[r["pass"]])
     return r
 
 

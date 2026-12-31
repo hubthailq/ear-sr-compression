@@ -1,4 +1,4 @@
-"""Tổng hợp T4: so cổng oracle với đường trộn ở cùng PSNR, bootstrap theo người."""
+"""Summarise T4: oracle gate against the blending line at equal PSNR, bootstrap over subjects."""
 from __future__ import annotations
 
 import numpy as np
@@ -12,20 +12,20 @@ def _interp_blend(psnr_b: np.ndarray, met_b: np.ndarray, at: float) -> float:
 
 def summarize(df: pd.DataFrame, metric: str = "lpips", psnr_budget_db: float = 0.5, min_gain: float = 0.10,
               n_boot: int = 2000, seed: int = 0, lower_is_better: bool = True) -> dict:
-    """``df``: mỗi dòng một (ảnh, method, param) với cột subject, key, psnr_y và ``metric``.
+    """``df``: one row per (image, method, param) with columns subject, key, psnr_y and ``metric``.
 
-    Với mỗi điểm oracle nằm trong ngân sách PSNR (không thấp hơn f_S quá
-    ``psnr_budget_db``; f_S là điểm trộn α = 1):
-        gain = 1 − metric(oracle) / metric(đường trộn tại cùng PSNR)
-    (đường trộn được nội suy tuyến tính theo PSNR; nếu PSNR của oracle cao hơn
-    mọi điểm trộn thì so với điểm trộn có PSNR cao nhất và gắn cờ).
-    Đạt khi có ít nhất một điểm oracle có gain ≥ ``min_gain`` và cận dưới khoảng
-    tin cậy 95% lớn hơn 0.
+    For every oracle point within the PSNR budget (at most ``psnr_budget_db``
+    below f_S; f_S is the blend point α = 1):
+        gain = 1 − metric(oracle) / metric(blending line at equal PSNR)
+    (the blending line is interpolated linearly in PSNR; if the oracle PSNR is above
+    every blend point, compare with the blend point of highest PSNR and set a flag).
+    Passes when at least one oracle point has gain ≥ ``min_gain`` and a lower 95% confidence
+    bound above 0.
     """
     if metric not in df.columns or df[metric].isna().all():
-        return {"error": f"không có cột '{metric}' (thiếu số đo cảm nhận?)", "pass": None}
+        return {"error": f"no column '{metric}' (perceptual metric missing?)", "pass": None}
     if not lower_is_better:
-        raise NotImplementedError("chỉ hỗ trợ số đo càng thấp càng tốt (LPIPS, DISTS)")
+        raise NotImplementedError("only lower-is-better metrics are supported (LPIPS, DISTS)")
     d = df.copy()
     d["cfg"] = d.method + "@" + d.param.map(lambda v: f"{v:g}")
     cfgs = sorted(d.cfg.unique())
@@ -39,11 +39,11 @@ def summarize(df: pd.DataFrame, metric: str = "lpips", psnr_budget_db: float = 0
     np.add.at(sm, (d.subject.astype(str).map(si).values, d.cfg.map(ci).values), d[metric].values)
     np.add.at(cnt, (d.subject.astype(str).map(si).values, d.cfg.map(ci).values), 1.0)
     if (cnt != cnt[:, :1]).any():
-        return {"error": "các cấu hình không có cùng tập ảnh", "pass": None}
+        return {"error": "the configurations do not hold the same images", "pass": None}
     blends = [c for c in cfgs if c.startswith("blend@")]
     oracles = [c for c in cfgs if c.startswith("oracle_")]
     if "blend@1" not in cfgs or len(blends) < 3:
-        return {"error": "thiếu đường trộn (cần α = 1 và ít nhất 3 điểm)", "pass": None}
+        return {"error": "blending line missing (needs α = 1 and at least 3 points)", "pass": None}
     bi = [ci[c] for c in blends]
 
     def gains(idx):
@@ -78,4 +78,4 @@ def summarize(df: pd.DataFrame, metric: str = "lpips", psnr_budget_db: float = 0
     return {"metric": metric, "n_subjects": len(subs), "n_images": int(cnt[:, 0].sum()), "psnr_fidelity": float(ref),
             "psnr_budget_db": psnr_budget_db, "min_gain": min_gain, "blend_curve": sorted(curve, key=lambda r: r["alpha"]),
             "oracles": rows, "pass_by_oracle": by_mode, "pass": any(by_mode.values()),
-            "decision": "giữ N3 làm ứng viên" if any(by_mode.values()) else "bỏ N3 (cả hai oracle không vượt đường trộn đủ ngưỡng)"}
+            "decision": "keep N3 as a candidate" if any(by_mode.values()) else "drop N3 (neither oracle beats the blending line by the threshold)"}

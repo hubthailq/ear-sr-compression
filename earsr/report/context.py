@@ -1,5 +1,5 @@
-"""Tổng hợp phép thử ngữ cảnh: mất bao nhiêu dB khi không có ngữ cảnh, mất ở
-vành nào, và đệm trước bằng lặp viền hay phản chiếu có bù được không."""
+"""Summarise the context test: how many dB are lost without context, in which
+ring, and whether padding first by replication or reflection makes up for it."""
 from __future__ import annotations
 
 import re
@@ -15,18 +15,18 @@ _NAME = re.compile(r"^(?P<model>.+)__(?P<dataset>[^_]+)__(?P<config>[a-z]+)\.csv
 def load_dir(d: str | Path) -> pd.DataFrame:
     frames = [pd.read_csv(f, dtype={"subject": str}) for f in sorted(Path(d).glob("*.csv")) if _NAME.match(f.name)]
     if not frames:
-        raise FileNotFoundError(f"không có file kết quả trong {d}")
+        raise FileNotFoundError(f"no result files in {d}")
     return pd.concat(frames, ignore_index=True)
 
 
 def summarize(df: pd.DataFrame, n_boot: int = 2000) -> pd.DataFrame:
-    """Một dòng cho mỗi (dataset, config, model).
+    """One row per (dataset, config, model).
 
-    loss_db      : PSNR khi có ngữ cảnh đầy đủ trừ PSNR khi không có (m lớn nhất trừ m0), ghép cặp.
-    recovered_at : bề rộng ngữ cảnh nhỏ nhất mà PSNR cách mức đầy đủ không quá 0,01 dB.
-    ring0_ratio  : MSE ở vành sát mép khi không có ngữ cảnh chia cho khi có.
-    inner_ratio  : cùng tỉ số ở vành trong cùng (từ 8 px trở vào).
-    rep_db/ref_db: PSNR khi đệm trước bằng lặp viền / phản chiếu, trừ PSNR ở m0.
+    loss_db      : PSNR with full context minus PSNR without (largest m minus m0), paired.
+    recovered_at : smallest context width at which PSNR is within 0.01 dB of the full-context level.
+    ring0_ratio  : MSE in the outermost ring without context divided by that with context.
+    inner_ratio  : the same ratio for the innermost ring (8 px inwards).
+    rep_db/ref_db: PSNR with replicate / reflect pre-padding, minus PSNR at m0.
     """
     rows = []
     for (ds, cfg, model), g in df.groupby(["dataset", "config", "model"]):
@@ -52,13 +52,13 @@ def summarize(df: pd.DataFrame, n_boot: int = 2000) -> pd.DataFrame:
 
 
 def to_markdown(s: pd.DataFrame) -> str:
-    lines = ["# T6 (i), (v): phép thử ngữ cảnh (không huấn luyện)", "",
-             "Mất khi thiếu ngữ cảnh = PSNR-Y của cửa sổ khi mạng thấy ngữ cảnh thật đầy đủ, trừ PSNR-Y khi mạng "
-             "chỉ thấy cửa sổ. Cùng cửa sổ, cùng điểm ảnh; so ghép cặp, bootstrap theo người (hoặc theo ảnh).", ""]
+    lines = ["# T6 (i), (v): context test (no training)", "",
+             "Loss from missing context = PSNR-Y of the window when the network sees full real context, minus PSNR-Y when the network "
+             "sees only the window. Same window, same pixels; paired comparison, bootstrap over subjects (or images).", ""]
     for (ds, cfg), g in s.groupby(["dataset", "config"]):
-        lines += [f"## {ds}, cấu hình {cfg} ({int(g.n.max())} ảnh)", "",
-                  "| Mô hình | PSNR đủ ngữ cảnh | Mất khi thiếu ngữ cảnh (dB) [KTC 95%] | Hồi phục hết ở | "
-                  "MSE vành sát mép (lần) | MSE vành trong (lần) | Đệm trước lặp viền (dB) | Đệm trước phản chiếu (dB) |",
+        lines += [f"## {ds}, configuration {cfg} ({int(g.n.max())} images)", "",
+                  "| Model | PSNR, full context | Loss without context (dB) [95% CI] | Fully recovered at | "
+                  "Outermost ring MSE (ratio) | Inner ring MSE (ratio) | Replicate pre-padding (dB) | Reflect pre-padding (dB) |",
                   "|---|---|---|---|---|---|---|---|"]
         for _, r in g.iterrows():
             lines.append(f"| {r.model} | {r.psnr_full:.2f} | {r.loss_db:.3f} [{r.loss_lo:.3f}, {r.loss_hi:.3f}] | "

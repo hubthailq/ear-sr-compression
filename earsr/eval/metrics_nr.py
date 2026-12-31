@@ -1,14 +1,14 @@
-"""Chỉ số không tham chiếu của NTIRE Image SR (NIQE, MANIQA, MUSIQ, CLIP-IQA) và
-điểm cảm nhận tổng.
+"""No-reference metrics of NTIRE Image SR (NIQE, MANIQA, MUSIQ, CLIP-IQA) and the
+overall perceptual score.
 
     Score = (1 - LPIPS) + (1 - DISTS) + CLIPIQA + MANIQA + MUSIQ / 100 + max(0, (10 - NIQE) / 10)
 
-Các chỉ số này cần thư viện ``pyiqa`` và trọng số tải từ mạng. Chúng chỉ đáng
-tin ở ảnh đủ lớn, nên chỉ tính ở cỡ 244×348 px. Chỉ số nào không nạp
-được thì trả về NaN kèm lý do, không dừng chương trình.
+These metrics need the ``pyiqa`` library and downloaded weights. They are reliable
+only on large enough images, so they are computed at 244×348 px only. A metric that cannot
+be loaded returns NaN with a reason and does not stop the program.
 
-CHƯA CHẠY THẬT: máy dựng project không tải được trọng số. Tên chỉ số theo
-pyiqa; nếu phiên bản pyiqa của bạn đặt tên khác, sửa bảng ``PYIQA_NAMES``.
+NOT RUN: the development machine could not download the weights. Metric names follow
+pyiqa; if your pyiqa version uses other names, edit ``PYIQA_NAMES``.
 """
 from __future__ import annotations
 
@@ -19,12 +19,12 @@ PYIQA_NAMES = {"niqe": "niqe", "maniqa": "maniqa", "musiq": "musiq", "clipiqa": 
 
 def ntire_perceptual_score(lpips: float, dists: float, clipiqa: float, maniqa: float, musiq: float,
                            niqe: float) -> float:
-    """Điểm cảm nhận tổng của NTIRE 2025 Image SR ×4. Cao hơn là tốt hơn."""
+    """Overall perceptual score of NTIRE 2025 Image SR ×4. Higher is better."""
     return (1 - lpips) + (1 - dists) + clipiqa + maniqa + musiq / 100.0 + max(0.0, (10.0 - niqe) / 10.0)
 
 
 def add_ntire_score(row: dict) -> dict:
-    """Thêm cột ``ntire_score`` nếu dòng có đủ sáu chỉ số và không cái nào là NaN."""
+    """Add the column ``ntire_score`` if the row has all six metrics and none is NaN."""
     keys = ("lpips", "dists", "clipiqa", "maniqa", "musiq", "niqe")
     if all(k in row and row[k] == row[k] for k in keys):
         row["ntire_score"] = ntire_perceptual_score(*(float(row[k]) for k in keys))

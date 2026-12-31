@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Sinh danh sách lệnh cho từng khối thí nghiệm của giai đoạn 2.
-Mỗi dòng là một lệnh; chạy tuần tự bằng ``scripts/run_queue.py``.
+"""Generate the command lists for each experiment block of stage 2.
+One command per line; run them in order with ``scripts/run_queue.py``.
 
   python scripts/make_jobs.py lr    --ami-raw /path/AMI --bench data/bench/ami > jobs/lr.txt
   python scripts/make_jobs.py t6ii  --ami-raw ... --bench ...                  > jobs/t6ii.txt
@@ -9,20 +9,20 @@ Mỗi dòng là một lệnh; chạy tuần tự bằng ``scripts/run_queue.py``
   python scripts/make_jobs.py t6iv  ... > jobs/t6iv.txt
   python scripts/make_jobs.py s2    ... > jobs/s2.txt
 
-Các khối:
-  n2    phép thử sớm của N2: hai mốc × ba kiểu suy giảm lúc huấn luyện (bic, generic, est), fold 2
-  pad   phép thử rẻ của N5b: trọng số công bố, ba kiểu đệm, tinh chỉnh, fold 2, 3, 4 (không tiền huấn luyện)
-  lr    dò tốc độ học: mỗi mốc ba mức, chỉ fold 2 (không chấm test)
-  t6ii  ba giao thức (native, fixed, rand), fold 2, 3, 4
-  t6iii học từ đầu trên ảnh tai so với trọng số công bố
-  pre   tiền huấn luyện với CÙNG công thức: năm biến thể SPAN, mốc nới rộng (--ctl-variants) và
-        mốc khác họ kiến trúc (--ctl-backbones, mặc định rlfn). --budget 100 cho ngân sách đủ
-  t6iv  tinh chỉnh mọi mô hình của 'pre' từ checkpoint tương ứng (nhánh có kiểm soát)
-  s2    ô chính: các mốc real-time × 5 fold (có fold 1 và 5)
+Blocks:
+  n2    early test of N2: two baselines × three training degradations (bic, generic, est), fold 2
+  pad   cheap test of N5b: published weights, three padding modes, fine-tuning, folds 2, 3, 4 (no pre-training)
+  lr    learning-rate search: three values per baseline, fold 2 only (test set not scored)
+  t6ii  three protocols (native, fixed, rand), folds 2, 3, 4
+  t6iii training from scratch on ear images against published weights
+  pre   pre-training with the SAME recipe: five SPAN variants, the widened baseline (--ctl-variants) and
+        baselines of other architecture families (--ctl-backbones, default rlfn). --budget 100 for the full budget
+  t6iv  fine-tune every model of 'pre' from its checkpoint (controlled arm)
+  s2    main cell: the real-time baselines × 5 folds (including folds 1 and 5)
 
-Danh sách mốc, số bước và ba mức tốc độ học là giá trị khởi đầu; sửa bằng tham số
-dòng lệnh sau lần chạy thử đầu tiên. Tốc độ học tốt nhất của từng mốc (từ khối
-'lr') được truyền lại bằng ``--lr-of span=2e-4 rlfn=1e-4``.
+The list of baselines, the step counts and the three learning rates are starting values; change them on the
+command line after the first trial run. The best learning rate of each baseline (from block
+'lr') is passed back with ``--lr-of span=2e-4 rlfn=1e-4``.
 """
 from __future__ import annotations
 
@@ -46,23 +46,23 @@ def main(argv=None) -> list[str]:
     ap.add_argument("--bench", default="data/bench/ami")
     ap.add_argument("--out", default="runs")
     ap.add_argument("--baselines", nargs="+", default=["span", "disp26", "errn26"],
-                    help="các mốc real-time (span = SPAN 48 kênh cấu hình được; tên khác lấy từ kho mô hình)")
+                    help="real-time baselines (span = configurable 48-channel SPAN; other names come from the registry)")
     ap.add_argument("--iters", type=int, default=20000)
     ap.add_argument("--scratch-iters", type=int, default=100000)
     ap.add_argument("--degrade", default="bic")
     ap.add_argument("--degrade-params", default=None)
-    ap.add_argument("--protocol", default="rand", help="giao thức đã chọn ở T6 (ii), cho các khối sau đó")
-    ap.add_argument("--lr-of", nargs="*", default=[], help="tốc độ học đã chọn, dạng tên=giá_trị")
+    ap.add_argument("--protocol", default="rand", help="protocol chosen in T6 (ii), for the later blocks")
+    ap.add_argument("--lr-of", nargs="*", default=[], help="chosen learning rates, as name=value")
     ap.add_argument("--budget", type=int, default=20)
     ap.add_argument("--full-iters", type=int, default=500000)
     ap.add_argument("--div2k-train", default="/path/DIV2K_train_HR")
     ap.add_argument("--div2k-val", default="/path/DIV2K_valid_HR")
-    ap.add_argument("--variants", nargs="*", default=None, help="mặc định: năm biến thể của T6 (iv)")
+    ap.add_argument("--variants", nargs="*", default=None, help="default: the five variants of T6 (iv)")
     ap.add_argument("--ctl-backbones", nargs="*", default=["rlfn"],
-                    help="mốc khác họ kiến trúc được học lại từ đầu với cùng công thức (nhánh có kiểm soát)")
+                    help="baselines of other architecture families, trained from scratch with the same recipe (controlled arm)")
     ap.add_argument("--ctl-variants", nargs="*", default=[],
-                    help="variant SPAN thêm cho nhánh có kiểm soát, ví dụ mốc nới rộng zero-c56 (từ match_latency.py)")
-    ap.add_argument("--extra", default="", help="tham số thêm cho mọi lệnh train.py")
+                    help="extra SPAN variants for the controlled arm, e.g. the widened baseline zero-c56 (from match_latency.py)")
+    ap.add_argument("--extra", default="", help="extra arguments for every train.py command")
     a = ap.parse_args(argv)
     lr_of = dict(kv.split("=") for kv in a.lr_of)
     deg = f"--degrade {a.degrade}" + (f" --degrade-params {a.degrade_params}" if a.degrade_params else "")
@@ -79,21 +79,21 @@ def main(argv=None) -> list[str]:
         tag = "pf" if a.budget >= 100 else f"ps{a.budget}"
         return f"{a.out}/PRE_{backbone}-{v}_{tag}_na_x4_hrall_bic_f0/ckpt/best.pt", tag
 
-    # nhánh có kiểm soát: mọi mô hình học lại từ đầu với cùng dữ liệu và cùng số bước
+    # controlled arm: every model trained from scratch with the same data and number of steps
     controlled = [("span", v) for v in list(variants) + list(a.ctl_variants)] + [(b, "zero") for b in a.ctl_backbones]
 
     jobs = []
     if a.block == "n2":
-        # Phép thử sớm của N2 (bản 22): cùng một mốc, ba kiểu suy giảm lúc huấn luyện, fold 2.
+        # Early test of N2: the same baseline, three training degradations, fold 2.
         if not a.degrade_params:
-            raise SystemExit("khối n2 cần --degrade-params (configs/degrade_estimated.json từ fit_degradation.py)")
+            raise SystemExit("block n2 needs --degrade-params (configs/degrade_estimated.json from fit_degradation.py)")
         for b in a.baselines[:2]:
             for kind in ("bic", "generic", "est"):
                 j = tr("N2", b, 2, a.protocol, more="--no-test")
                 j = j.replace(deg, f"--degrade {kind}" + (f" --degrade-params {a.degrade_params}" if kind == "est" else ""))
                 jobs.append(j)
     elif a.block == "pad":
-        # Phép thử rẻ của N5b (bản 22): trọng số công bố, đổi kiểu đệm, rồi tinh chỉnh; không cần tiền huấn luyện.
+        # Cheap test of N5b: published weights, change the padding, then fine-tune; no pre-training needed.
         for b in a.baselines:
             for v in ("zero", "replicate", "reflect"):
                 for f in DEV_FOLDS:

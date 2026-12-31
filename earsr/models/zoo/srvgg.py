@@ -1,4 +1,4 @@
-"""SRVGGNetCompact: mạng gọn của Real-ESRGAN (``realesr-general-x4v3``)."""
+"""SRVGGNetCompact: the compact network of Real-ESRGAN (``realesr-general-x4v3``)."""
 from __future__ import annotations
 
 import torch.nn as nn

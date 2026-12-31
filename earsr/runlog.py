@@ -1,7 +1,7 @@
-"""Sổ ghi các lần chạy: ``results/runs.csv``, một dòng mỗi lần chạy.
+"""Log of runs: ``results/runs.csv``, one row per run.
 
-Trạng thái: running | done | failed | excluded. Lần chạy bị loại (excluded) không
-bị xóa; lý do ghi ở cột ``reason``. Ghi lại cùng ``run_id`` thì cập nhật dòng cũ.
+Status: running | done | failed | excluded. An excluded run is not
+deleted; the reason is in column ``reason``. Recording the same ``run_id`` again updates the row.
 """
 from __future__ import annotations
 
@@ -23,9 +23,9 @@ def read(path: str | Path) -> list[dict]:
 
 
 def record(path: str | Path, run_id: str, status: str, reason: str = "", **fields) -> dict:
-    """Thêm hoặc cập nhật dòng của ``run_id``. Trả về dòng sau khi ghi."""
+    """Add or update the row of ``run_id``. Returns the row as written."""
     if status not in STATUSES:
-        raise ValueError(f"status phải thuộc {STATUSES}")
+        raise ValueError(f"status must be one of {STATUSES}")
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = read(path)

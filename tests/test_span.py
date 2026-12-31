@@ -19,8 +19,8 @@ def _rel(a, b):
 
 
 def test_spab_formula_matches_paper():
-    """out = (H + x) * (sigmoid(H) - 0.5). Thứ tự ngược lại không gây lỗi chạy
-    nhưng cho kết quả khác; kiểm thử này bắt đúng lỗi đó."""
+    """out = (H + x) * (sigmoid(H) - 0.5). The reverse order raises no error
+    but gives a different result; this test catches exactly that mistake."""
     b = SPAB(4, deploy=True)
     with torch.no_grad():
         for c in (b.c1_r, b.c2_r, b.c3_r):
@@ -35,7 +35,7 @@ def test_spab_formula_matches_paper():
     wrong = x * (torch.sigmoid(h) - 0.5) + h
     assert torch.allclose(out, right, atol=1e-6)
     assert not torch.allclose(out, wrong, atol=1e-3)
-    # giá trị thứ hai là c1(x) SAU kích hoạt SiLU (bản gốc dùng SiLU inplace)
+    # the second value is c1(x) AFTER the SiLU activation (the original uses an in-place SiLU)
     assert torch.allclose(inner, torch.nn.functional.silu(torch.full_like(x, 0.3)), atol=1e-6)
 
 
@@ -67,13 +67,13 @@ def test_variants_train_eval_deploy_agree(variant):
 
 
 def test_padding_changes_only_the_border():
-    """Cùng trọng số, khác kiểu đệm: vùng giữa (xa mép hơn bán kính vùng nhìn)
-    phải giống hệt, vùng sát mép phải khác."""
+    """Same weights, different padding: the centre (farther from the edge than the receptive field radius)
+    must be identical, the border region must differ."""
     torch.manual_seed(0)
     ref = SPAN(feature_channels=8, n_blocks=2, padding_mode="zeros", deploy=True)
     _randomize(ref)
     r = measure_receptive_field(ref, 4, size=41, n_inputs=1)["radius"]
-    assert r == 9  # 1 (conv_1) + 2×3 (hai khối) + 1 (conv_2) + 1 (tầng phóng)
+    assert r == 9  # 1 (conv_1) + 2×3 (two blocks) + 1 (conv_2) + 1 (upsampling layer)
     x = torch.rand(1, 3, 40, 40)
     y0 = ref(x)
     for mode in ("replicate", "reflect"):
@@ -86,7 +86,7 @@ def test_padding_changes_only_the_border():
 
 
 def test_receptive_field_of_original_span():
-    m = SPAN().eval().switch_to_deploy()  # khởi tạo mặc định, gộp nhánh
+    m = SPAN().eval().switch_to_deploy()  # default initialisation, merge branches
     info = measure_receptive_field(m, 4, size=61, n_inputs=1)
     assert info["radius"] == 21 and not info["saturated"]  # 1 + 6×3 + 1 + 1
 
@@ -101,12 +101,12 @@ def test_loads_published_weights_strictly(weights_dir):
                                   ("span_ch28", 28, True, 255.0)):
         f = weights_dir / SPECS[name].weights
         if not f.is_file():
-            pytest.skip(f"thiếu {f.name}")
+            pytest.skip(f"missing {f.name}")
         m = SPAN(feature_channels=ch, deploy=deploy, img_range=rng)
         sd = load_state(SPECS[name], weights_dir)
-        assert "img_range" not in sd                      # trọng số công bố không mang dải giá trị
+        assert "img_range" not in sd                      # published weights do not carry the value range
         m.load_state_dict(sd, strict=True)
-        assert float(m.img_range) == rng                  # nên giá trị lúc dựng được giữ
+        assert float(m.img_range) == rng                  # so the value set at construction is kept
 
 
 def _smooth(h=24, w=20, seed=0):
@@ -116,17 +116,17 @@ def _smooth(h=24, w=20, seed=0):
 
 
 def test_img_range_travels_with_the_weights():
-    """Dải giá trị nằm trong state_dict: nạp vào mô hình dựng với dải khác vẫn cho cùng đầu ra."""
+    """The value range is in the state_dict: loading into a model built with another range still gives the same output."""
     a = SPAN(feature_channels=8, n_blocks=2, img_range=255.0)
     _randomize(a, 0.03)
     sd = a.state_dict()
     assert float(sd["img_range"]) == 255.0
-    b = SPAN(feature_channels=8, n_blocks=2)             # dựng với dải mặc định 1
+    b = SPAN(feature_channels=8, n_blocks=2)             # built with the default range 1
     b.load_state_dict(sd, strict=True)
     x = _smooth()
     with torch.no_grad():
         assert float(b.img_range) == 255.0 and _rel(b.eval()(x), a.eval()(x)) < 1e-6
-    # dạng đã gộp cũng mang theo
+    # the merged form carries it too
     d = SPAN(feature_channels=8, n_blocks=2, deploy=True)
     d.load_state_dict(a.eval().switch_to_deploy().state_dict(), strict=True)
     with torch.no_grad():
@@ -134,24 +134,24 @@ def test_img_range_travels_with_the_weights():
 
 
 def test_finetune_from_published_span_starts_from_the_published_model(weights_dir, tmp_path):
-    """Thân SPAN dựng để tinh chỉnh từ trọng số công bố phải cho đúng đầu ra của mô hình công bố,
-    kể cả sau khi lưu rồi nạp lại qua các đường dựng thân khác. Sai dải giá trị không gây lỗi chạy,
-    chỉ làm PSNR Set5 tụt từ 32,20 xuống 12,70 dB; kiểm thử này bắt đúng lỗi đó."""
+    """A SPAN backbone built for fine-tuning from published weights must give exactly the output of the published model,
+    also after saving and reloading through the other ways of building a backbone. A wrong value range raises no error,
+    it only drops the Set5 PSNR from 32.20 to 12.70 dB; this test catches exactly that mistake."""
     from earsr.models.optional.heads import TwoHeadGated  # noqa: F401
     from earsr.models.registry import build_model
     from earsr.train.finetune import build_n3, build_trainable
 
     if not (weights_dir / SPECS["span_ch48"].weights).is_file():
-        pytest.skip("thiếu trọng số SPAN chính thức")
+        pytest.skip("official SPAN weights missing")
     x = _smooth(36, 28)
     with torch.no_grad():
         ref = build_model("span_ch48", wdir=weights_dir)(x)
-        assert 0.0 < float(ref.mean()) < 1.0 and float(ref.std()) < 0.5        # ảnh hợp lệ, không bão hòa
+        assert 0.0 < float(ref.mean()) < 1.0 and float(ref.std()) < 0.5        # a valid image, not saturated
         for variant in ("zero", "replicate"):
             net = build_trainable("span", variant, "pub", 4, wdir=weights_dir)
             if variant == "zero":
                 assert _rel(net.eval()(x), ref) < 1e-4
-            # lưu như trainer rồi nạp lại theo ba đường: load_run_model, init_ckpt, build_n3
+            # save as the trainer does, then reload three ways: load_run_model, init_ckpt, build_n3
             p = tmp_path / f"{variant}.pt"
             torch.save({"model": net.state_dict()}, p)
             y = net.eval()(x)

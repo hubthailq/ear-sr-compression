@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Đường chất lượng theo cỡ ảnh vào, từ 16 đến 64 px (S4; bằng chứng trực tiếp cho N5). Chỉ suy luận.
+"""Quality against input size, from 16 to 64 px (S4; direct evidence for N5). Inference only.
 
   python scripts/run_size_sweep.py --ami-raw /path/AMI --models bicubic span_ch48 rlfn \
       --runs runs/S2_span-..._f2 runs/S2_span-..._f3 --out results/size_sweep
 
-Với mỗi cạnh ngắn s của ảnh vào: ảnh gốc AMI được thu về cạnh ngắn s × hệ số phóng
-(đáp án), rồi thu nhỏ bicubic thành ảnh vào. Mô hình trong kho được chấm trên người
-test của các fold trong --use-folds; mô hình tự huấn luyện chỉ trên người test của fold của nó.
-Dải cỡ đã thấy khi huấn luyện (24 đến 48 px với giao thức 'rand') phải được đánh dấu trên hình.
+For each short side s of the input: the original AMI image is downscaled to short side s × scale
+(ground truth), then bicubic-downscaled to the input. Registry models are scored on the test
+subjects of the folds in --use-folds; self-trained models only on the test subjects of their own fold.
+The size range seen in training (24 to 48 px with protocol 'rand') must be marked on the figure.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from earsr.stats.bootstrap import mean_ci  # noqa: E402
 
 
 def sweep(ami_raw, folds_path, use_folds, sizes, scale, predictors: dict, kind: str = "bic", limit=None) -> pd.DataFrame:
-    """``predictors``: tên -> (hàm lr->sr, tập người được chấm hoặc None)."""
+    """``predictors``: name -> (lr->sr function, set of subjects to score or None)."""
     folds = load_folds(folds_path)
     fold_of = fold_of_subject(folds)
     items = [it for it in scan_ami(ami_raw) if fold_of.get(it.subject) in use_folds]

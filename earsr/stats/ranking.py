@@ -1,7 +1,7 @@
-"""So thứ hạng mô hình giữa hai điều kiện (T2): Kendall τ-b có hòa.
+"""Compare model rankings between two conditions (T2): Kendall τ-b with ties.
 
-Cặp mô hình nào có khoảng tin cậy của chênh lệch chứa 0 trong một điều kiện thì
-tính là hòa ở điều kiện đó, để thứ hạng không "đảo" chỉ vì nhiễu.
+A model pair whose difference has a confidence interval containing 0 in one condition
+counts as a tie in that condition, so that the ranking does not "swap" through noise alone.
 """
 from __future__ import annotations
 
@@ -15,9 +15,9 @@ from .bootstrap import paired_diff
 
 def pairwise_signs(table: pd.DataFrame, clusters, higher_is_better: bool = True, n_boot: int = 1000,
                    seed: int = 0) -> dict:
-    """``table``: mỗi dòng một ảnh, mỗi cột một mô hình. Trả về {(m1, m2): -1 | 0 | +1}.
+    """``table``: one row per image, one column per model. Returns {(m1, m2): -1 | 0 | +1}.
 
-    +1: m1 tốt hơn m2 và khoảng tin cậy không chứa 0. 0: không tách được.
+    +1: m1 better than m2 and the confidence interval excludes 0. 0: cannot be separated.
     """
     out = {}
     for m1, m2 in itertools.combinations(table.columns, 2):
@@ -28,7 +28,7 @@ def pairwise_signs(table: pd.DataFrame, clusters, higher_is_better: bool = True,
 
 
 def kendall_tau_b(signs_a: dict, signs_b: dict) -> dict:
-    """τ-b giữa hai bộ dấu theo cặp, và danh sách cặp đổi chiều có ý nghĩa."""
+    """τ-b between two sets of pairwise signs, and the list of significantly swapped pairs."""
     keys = sorted(set(signs_a) & set(signs_b))
     conc = disc = ta = tb = 0
     reversals = []
@@ -53,7 +53,7 @@ def kendall_tau_b(signs_a: dict, signs_b: dict) -> dict:
 
 def tau_bootstrap_ci(table_a: pd.DataFrame, table_b: pd.DataFrame, clusters, n_boot: int = 500,
                      alpha: float = 0.05, seed: int = 0) -> dict:
-    """Khoảng tin cậy của τ (trên thứ hạng trung bình, không xét hòa) khi lấy mẫu lại người."""
+    """Confidence interval of τ (on mean ranks, ignoring ties) when subjects are resampled."""
     from scipy.stats import kendalltau
 
     clusters = np.asarray(clusters)

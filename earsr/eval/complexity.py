@@ -1,9 +1,9 @@
-"""Số tham số và số phép tính, đếm trên bản deploy (đã gộp nhánh).
+"""Parameter and operation counts, on the deploy form (branches merged).
 
-FLOPs ở đây là số phép nhân cộng của Conv2d và Linear cho một ảnh vào, không
-tính bias, giống cách fvcore đếm tích chập. Phép nhân ma trận trong attention
-của transformer không được đếm; với SwinIR con số vì vậy thấp hơn thực tế và
-được đánh dấu ``flops_partial``.
+FLOPs here are multiply-accumulate operations of Conv2d and Linear layers for one input image,
+without bias, as fvcore counts convolutions. The matrix multiplications in transformer
+attention are not counted; the SwinIR figure is therefore lower than the true one and is
+flagged ``flops_partial``.
 """
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ def count_params(model: nn.Module) -> int:
 
 def count_flops(model: nn.Module, input_hw: tuple[int, int] = (256, 256),
                 probe_hw: tuple[int, int] | None = (64, 64)) -> dict:
-    """Đếm ở ``probe_hw`` rồi nhân theo số điểm ảnh lên ``input_hw``. Với mạng
-    thuần tích chập, kết quả đúng bằng đếm trực tiếp (kiểm thử có so), và nhanh
-    hơn nhiều với mạng lớn. ``probe_hw=None``: đếm trực tiếp ở ``input_hw``."""
+    """Count at ``probe_hw`` and scale by the number of pixels up to ``input_hw``. For purely
+    convolutional networks the result equals a direct count (checked by a test) and is much
+    faster for large networks. ``probe_hw=None``: count directly at ``input_hw``."""
     if probe_hw is not None and tuple(probe_hw) != tuple(input_hw):
         r = _count_flops_direct(model, probe_hw)
         k = (input_hw[0] * input_hw[1]) / (probe_hw[0] * probe_hw[1])
@@ -62,10 +62,10 @@ def _count_flops_direct(model: nn.Module, input_hw: tuple[int, int]) -> dict:
 def ntire_efficiency_score(runtime: float, flops: float, params: float, base_runtime: float,
                            base_flops: float, base_params: float,
                            weights: tuple[float, float, float] = (0.7, 0.15, 0.15)) -> float:
-    """Điểm hiệu quả kiểu NTIRE Efficient SR: tổng có trọng số của exp(2 × giá trị / giá trị của mốc).
+    """NTIRE Efficient SR style score: weighted sum of exp(2 × value / baseline value).
 
-    Thấp hơn là tốt hơn. Ba giá trị của mốc phải đo trong cùng môi trường với mô
-    hình đang chấm; hàm này không có hằng số mặc định nào của NTIRE.
+    Lower is better. The three baseline values must be measured in the same environment as the model
+    being scored; this function has no NTIRE default constants.
     """
     import math
 

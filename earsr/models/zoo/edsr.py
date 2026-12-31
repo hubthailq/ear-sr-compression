@@ -1,6 +1,6 @@
-"""EDSR-baseline (Lim và cộng sự, 2017): 16 khối residual, 64 kênh, không batch-norm.
-Tên tham số theo trọng số chính thức ``edsr_baseline_x4-6b446fab.pt`` của tác giả
-(kho EDSR-PyTorch). Mạng làm việc trên dải 0..255."""
+"""EDSR-baseline (Lim et al., 2017): 16 residual blocks, 64 channels, no batch normalisation.
+Parameter names follow the authors' official weights ``edsr_baseline_x4-6b446fab.pt``
+(EDSR-PyTorch repository). The network works on the 0..255 range."""
 from __future__ import annotations
 
 import torch
@@ -11,11 +11,11 @@ RGB_MEAN = (0.4488, 0.4371, 0.4040)
 
 
 class MeanShift(nn.Module):
-    """Trừ (sign = -1) hoặc cộng (sign = +1) trung bình RGB của DIV2K.
+    """Subtract (sign = -1) or add (sign = +1) the DIV2K RGB mean.
 
-    Bản gốc là một ``nn.Conv2d`` 1×1 bị đóng băng. Ở đây ``weight`` và ``bias`` là
-    buffer: khóa trong state_dict vẫn như bản gốc nên nạp chặt được, nhưng chúng
-    không phải tham số, nên không mục tiêu huấn luyện nào mở khóa nhầm."""
+    The original is a frozen 1×1 ``nn.Conv2d``. Here ``weight`` and ``bias`` are
+    buffers: the state_dict keys are as in the original, so strict loading works, but they are
+    not parameters, so no training objective can unfreeze them by mistake."""
 
     def __init__(self, rgb_range: float, sign: int):
         super().__init__()
@@ -39,7 +39,7 @@ class EDSR(nn.Module):
     def __init__(self, nf: int = 64, nb: int = 16, upscale: int = 4, rgb_range: float = 255.0):
         super().__init__()
         if upscale != 4:
-            raise ValueError("kho chỉ có trọng số EDSR-baseline cho ×4")
+            raise ValueError("the registry has EDSR-baseline weights for ×4 only")
         self.sub_mean = MeanShift(rgb_range, -1)
         self.add_mean = MeanShift(rgb_range, +1)
         self.head = nn.Sequential(nn.Conv2d(3, nf, 3, 1, 1))

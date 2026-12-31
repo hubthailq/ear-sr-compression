@@ -1,5 +1,5 @@
-"""N3: chọn hai điểm vận hành (F: thiên trung thực, P: thiên sắc nét) bằng độ
-lệch cổng, trên tập validation. Không dùng người test."""
+"""N3: choose two operating points (F: fidelity-leaning, P: sharpness-leaning) by the gate
+bias, on the validation set. Test subjects are not used."""
 from __future__ import annotations
 
 import numpy as np
@@ -9,7 +9,7 @@ from ...eval.metrics import crop_border, psnr, rgb_to_y
 from ...io import to_tensor, to_uint8
 from .heads import TwoHeadGated
 
-BIAS_GRID = (-6.0, -4.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 6.0)   # lưới ghi trước
+BIAS_GRID = (-6.0, -4.0, -3.0, -2.0, -1.0, 0.0, 1.0, 2.0, 3.0, 4.0, 6.0)   # grid fixed in advance
 
 
 @torch.no_grad()
@@ -24,12 +24,12 @@ def _val_psnr(model: TwoHeadGated, pairs, scale: int, gate=None) -> float:
 
 def choose_operating_points(model: TwoHeadGated, pairs: list, scale: int, fidelity_deficit_db: float = 0.05,
                             psnr_budget_db: float = 0.5, grid: tuple = BIAS_GRID) -> dict:
-    """Quét độ lệch cổng trên lưới ghi trước.
+    """Sweep the gate bias over the fixed grid.
 
-    F: độ lệch NHỎ NHẤT mà PSNR không thấp hơn đầu trung thực quá ``fidelity_deficit_db``.
-    P: độ lệch NHỎ NHẤT mà PSNR không thấp hơn đầu trung thực quá ``psnr_budget_db``
-       (độ lệch nhỏ hơn = dùng đầu kết cấu nhiều hơn).
-    Không có giá trị nào đạt thì điểm đó là None.
+    F: the SMALLEST bias at which PSNR is at most ``fidelity_deficit_db`` below the fidelity head.
+    P: the SMALLEST bias at which PSNR is at most ``psnr_budget_db`` below the fidelity head
+       (a smaller bias uses the texture head more).
+    A point for which no value qualifies is None.
     """
     model.eval()
     old = model.gate_bias

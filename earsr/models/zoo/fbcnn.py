@@ -1,9 +1,9 @@
-"""FBCNN (Jiang và cộng sự, ICCV 2021): mạng khử vết nén JPEG, tự đoán mức nén của ảnh vào.
+"""FBCNN (Jiang et al., ICCV 2021): JPEG artefact removal network that predicts the JPEG level of the input.
 
-Mã rút gọn từ ``models/network_fbcnn.py`` của kho https://github.com/jiaxi-jiang/FBCNN (giấy phép Apache-2.0),
-giữ nguyên tên tham số để nạp chặt trọng số ``fbcnn_color.pth`` của tác giả. Chỉ giữ cấu hình của bản màu:
-bốn tầng 64, 128, 256, 512 kênh, bốn khối residual mỗi tầng, thu nhỏ bằng tích chập bước 2, phóng bằng tích chập
-chuyển vị. Mạng nhận và trả ảnh RGB trong [0, 1], cùng cỡ; cỡ bất kỳ (mạng tự đệm tới bội số của 8).
+Code shortened from ``models/network_fbcnn.py`` of https://github.com/jiaxi-jiang/FBCNN (Apache-2.0 licence),
+with parameter names unchanged so that the authors' ``fbcnn_color.pth`` loads strictly. Only the colour configuration is kept:
+four levels of 64, 128, 256 and 512 channels, four residual blocks each, stride-2 convolutions down, transposed
+convolutions up. The network takes and returns RGB images in [0, 1] of the same size; any size (it pads to a multiple of 8).
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ class ResBlock(nn.Module):
 
 
 class QFAttention(nn.Module):
-    """Khối residual có nhánh được co giãn và dịch theo mức nén (gamma, beta)."""
+    """Residual block whose branch is scaled and shifted according to the JPEG level (gamma, beta)."""
 
     def __init__(self, ch: int):
         super().__init__()
@@ -63,7 +63,7 @@ class FBCNN(nn.Module):
         self.to_beta_1 = _seq(nn.Linear(512, nc[0]), nn.Tanh())
 
     def forward(self, x, qf_input=None):
-        """Trả (ảnh đã khử nén, mức nén đoán được trong [0, 1]). ``qf_input``: ép mức nén thay cho giá trị đoán."""
+        """Returns (restored image, predicted JPEG level in [0, 1]). ``qf_input``: force the JPEG level instead of the prediction."""
         h, w = x.shape[-2:]
         x = F.pad(x, (0, math.ceil(w / 8) * 8 - w, 0, math.ceil(h / 8) * 8 - h), mode="replicate")
         x1 = self.m_head(x)
@@ -86,7 +86,7 @@ class FBCNN(nn.Module):
 
 
 class FBCNNBlind(nn.Module):
-    """FBCNN ở chế độ mù (mạng tự đoán mức nén); chỉ trả ảnh."""
+    """FBCNN in blind mode (the network predicts the JPEG level); returns the image only."""
 
     def __init__(self):
         super().__init__()

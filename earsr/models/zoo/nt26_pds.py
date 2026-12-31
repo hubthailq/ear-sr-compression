@@ -1,4 +1,4 @@
-# Chép từ https://github.com/Amazingren/NTIRE2026_ESR (models/team01_PDS.py), giấy phép MIT. Không sửa kiến trúc; chỉ bỏ lệnh làm nóng GPU trong __init__.
+# Copied from https://github.com/Amazingren/NTIRE2026_ESR (models/team01_PDS.py), MIT licence. Architecture unchanged; only the GPU warm-up in __init__ was removed.
 from collections import OrderedDict
 import torch
 from torch import nn as nn
@@ -124,7 +124,7 @@ class PDS(nn.Module):
 
         self.depth_to_space = nn.PixelShuffle(upscale)
 
-        # (earsr_rt) bỏ lệnh làm nóng GPU của bản gốc: nó ép mô hình lên cuda ngay trong __init__
+        # (earsr_rt) removed the GPU warm-up of the original: it forced the model onto cuda inside __init__
 
     def forward(self, x):
 

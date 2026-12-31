@@ -1,4 +1,4 @@
-"""Gộp các lần chạy của khối n2 thành "nhánh": cùng thân, cùng kiểu suy giảm huấn luyện, khác fold."""
+"""Group the runs of block n2 into "arms": same backbone and training degradation, different folds."""
 from __future__ import annotations
 
 import re
@@ -10,13 +10,13 @@ PUBLISHED = " (published)"
 
 
 def arm_of(model: str) -> tuple[str, int]:
-    """Tên lần chạy hoặc tên mô hình -> (nhánh, fold). Mô hình có trọng số công bố và mốc nội suy có fold 0.
+    """Run name or model name -> (arm, fold). Models with published weights and interpolation baselines have fold 0.
 
-    ``N2_span-zero+xearvn_pub_rand_x4_hrall_est_f3`` -> (``span/est``, 3); nhãn ``+pa`` (chỉ AMI) thêm hậu tố.
-    Các lần chạy bổ sung mang tiền tố ``REV_`` và được gộp cùng cách (``rrdb/est``).
+    ``N2_span-zero+xearvn_pub_rand_x4_hrall_est_f3`` -> (``span/est``, 3); the label ``+pa`` (AMI only) adds a suffix.
+    Supplementary runs carry the prefix ``REV_`` and are grouped the same way (``rrdb/est``).
     """
     g = RUN.match(model)
     if not g:
         return (model if model in ("bicubic", "bicubic_sharp", "direct", "ref_large") else model + PUBLISHED), 0
-    seed = f" [seed {g['seed']}]" if g["seed"] else ""   # lần chạy thêm seed: nhánh riêng
+    seed = f" [seed {g['seed']}]" if g["seed"] else ""   # extra-seed runs: separate arm
     return f"{g['bb']}/{g['kind']}" + ("" if g["tag"] == "xearvn" else AMI_ONLY) + seed, int(g["fold"])

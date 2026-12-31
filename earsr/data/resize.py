@@ -1,10 +1,10 @@
-"""Hàm thu phóng duy nhất của project: bicubic có khử răng cưa, tương thích
-MATLAB ``imresize`` (cách NTIRE tạo ảnh LR).
+"""The only resizing function of the project: antialiased bicubic, compatible with
+MATLAB ``imresize`` (the way NTIRE creates LR images).
 
-Mọi chỗ trong project cần thu phóng ảnh đều phải gọi ``imresize`` ở đây.
-Các thư viện khác (PIL, OpenCV, torch) cho kết quả khác nhau ở mức 0,1 đến 1 dB.
+Every place in the project that resizes an image must call ``imresize`` here.
+Other libraries (PIL, OpenCV, torch) give results that differ by 0.1 to 1 dB.
 
-Đã kiểm với ảnh LR của Set5 do MATLAB tạo (tests/test_resize.py).
+Checked against the MATLAB-made LR images of Set5 (tests/test_resize.py).
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ __all__ = ["imresize", "modcrop", "center_crop_to_multiple"]
 
 
 def _cubic(x: np.ndarray) -> np.ndarray:
-    """Nhân bicubic của Keys với a = -0.5 (giống MATLAB)."""
+    """Keys bicubic kernel with a = -0.5 (as in MATLAB)."""
     ax = np.abs(x)
     ax2 = ax * ax
     ax3 = ax2 * ax
@@ -23,7 +23,7 @@ def _cubic(x: np.ndarray) -> np.ndarray:
 
 
 def _weights_indices(in_len: int, out_len: int, scale: float, antialias: bool):
-    """Trọng số và chỉ số nội suy theo một chiều (thuật toán của MATLAB)."""
+    """Interpolation weights and indices along one dimension (MATLAB's algorithm)."""
     kernel_width = 4.0
     if scale < 1 and antialias:
         kernel_width = kernel_width / scale
@@ -38,7 +38,7 @@ def _weights_indices(in_len: int, out_len: int, scale: float, antialias: bool):
     else:
         w = _cubic(dist)
     w = w / w.sum(axis=1, keepdims=True)
-    # phản chiếu ở biên, giống MATLAB
+    # reflect at the borders, as MATLAB does
     aux = np.concatenate([np.arange(in_len), np.arange(in_len - 1, -1, -1)])
     ind = aux[np.mod(ind.astype(np.int64) - 1, aux.size)]
     keep = np.any(w != 0, axis=0)
@@ -53,15 +53,15 @@ def _resize_axis(img: np.ndarray, w: np.ndarray, ind: np.ndarray, axis: int) -> 
 
 def imresize(img: np.ndarray, scale: float | None = None,
              out_size: tuple[int, int] | None = None, antialias: bool = True) -> np.ndarray:
-    """Thu phóng ảnh bằng bicubic kiểu MATLAB.
+    """Resize an image with MATLAB-style bicubic.
 
-    img: mảng H×W hoặc H×W×C; uint8 (0..255) hoặc float (0..1).
-    scale: hệ số (ví dụ 0.25); hoặc out_size=(H, W).
-    Ảnh uint8 trả về uint8 (làm tròn và cắt ngưỡng như MATLAB); ảnh float trả
-    về float64 không cắt ngưỡng.
+    img: H×W or H×W×C array; uint8 (0..255) or float (0..1).
+    scale: factor (e.g. 0.25); or out_size=(H, W).
+    A uint8 image returns uint8 (rounded and clipped as MATLAB does); a float image returns
+    float64 without clipping.
     """
     if (scale is None) == (out_size is None):
-        raise ValueError("cần đúng một trong scale hoặc out_size")
+        raise ValueError("exactly one of scale or out_size is required")
     is_uint8 = img.dtype == np.uint8
     x = img.astype(np.float64)
     h, w = x.shape[:2]
@@ -73,7 +73,7 @@ def imresize(img: np.ndarray, scale: float | None = None,
         sh, sw = oh / h, ow / w
     wh, ih = _weights_indices(h, oh, sh, antialias)
     ww, iw = _weights_indices(w, ow, sw, antialias)
-    # MATLAB xử lý chiều có hệ số nhỏ hơn trước
+    # MATLAB processes the dimension with the smaller factor first
     if sh <= sw:
         x = _resize_axis(x, wh, ih, 0)
         x = _resize_axis(x, ww, iw, 1)
@@ -86,13 +86,13 @@ def imresize(img: np.ndarray, scale: float | None = None,
 
 
 def modcrop(img: np.ndarray, m: int) -> np.ndarray:
-    """Cắt góc trên trái để hai cạnh chia hết cho m (quy ước của NTIRE)."""
+    """Crop at the top left so that both sides are divisible by m (NTIRE convention)."""
     h, w = img.shape[:2]
     return img[: h - h % m, : w - w % m]
 
 
 def center_crop_to_multiple(img: np.ndarray, m: int) -> np.ndarray:
-    """Cắt giữa để hai cạnh chia hết cho m."""
+    """Centre-crop so that both sides are divisible by m."""
     h, w = img.shape[:2]
     nh, nw = h - h % m, w - w % m
     t, l = (h - nh) // 2, (w - nw) // 2

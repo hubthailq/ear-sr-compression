@@ -22,8 +22,8 @@ def _fake_ami(tmp, n_subj=10, hw=(140, 100)):
         for v in ami.VIEWS:
             img = cv2.GaussianBlur(rng.integers(0, 256, (*hw, 3), dtype=np.uint8), (0, 0), 2.0)
             cv2.imwrite(str(tmp / f"{s:03d}_{v}_ear.jpg"), img)
-    (tmp / ".w_test").write_text("")       # file lạ phải bị bỏ qua
-    (tmp / "note_ear.jpg").write_text("x")  # tên sai mẫu phải bị bỏ qua
+    (tmp / ".w_test").write_text("")       # a stray file must be ignored
+    (tmp / "note_ear.jpg").write_text("x")  # a name not matching the pattern must be ignored
     return tmp
 
 
@@ -43,7 +43,7 @@ def test_strict_build_rejects_incomplete_set(tmp_path):
     (tmp_path / "raw").mkdir()
     raw = _fake_ami(tmp_path / "raw")
     with pytest.raises(RuntimeError):
-        ami.build_ami_benchmark(raw, tmp_path / "bench")  # không đủ 100 người
+        ami.build_ami_benchmark(raw, tmp_path / "bench")  # fewer than 100 subjects
 
 
 def test_folds_have_no_leak_and_each_subject_tested_once():
@@ -53,11 +53,11 @@ def test_folds_have_no_leak_and_each_subject_tested_once():
     assert len(f) == 100 and sorted(set(f.values())) == [1, 2, 3, 4, 5]
     for k, fd in d["folds"].items():
         assert (len(fd["train"]), len(fd["val"]), len(fd["test"])) == (70, 10, 20)
-    assert make_folds([f"{i:03d}" for i in range(100)])["sha1"] == d["sha1"]  # tất định
+    assert make_folds([f"{i:03d}" for i in range(100)])["sha1"] == d["sha1"]  # deterministic
 
 
 def test_shipped_fold_file_is_valid():
-    d = load_folds(ROOT / "splits" / "ami_5fold.json")  # load_folds tự kiểm rò rỉ và mã băm
+    d = load_folds(ROOT / "splits" / "ami_5fold.json")  # load_folds checks leakage and the hash itself
     assert d["held_out_folds"] == [1, 5] and d["dev_folds"] == [2, 3, 4]
 
 
@@ -70,7 +70,7 @@ def test_tampered_fold_file_is_rejected(tmp_path):
         load_folds(p)
 
 
-EST_SHA1 = "cbcb522b176d94e73354fbf09137b1c99789279e"   # cấu hình suy giảm đo được, chốt trước khi huấn luyện
+EST_SHA1 = "cbcb522b176d94e73354fbf09137b1c99789279e"   # measured degradation configuration, fixed before training
 
 
 def test_degrade_is_deterministic_and_keyed():
@@ -82,12 +82,12 @@ def test_degrade_is_deterministic_and_keyed():
         assert np.array_equal(a, b) and a.shape == (16, 12, 3)
     assert not np.array_equal(degrade(hr, 4, "generic", seed=7, key="x"), degrade(hr, 4, "generic", seed=7, key="y"))
     with pytest.raises(ValueError):
-        degrade(hr, 4, "est")  # thiếu tham số ước lượng
+        degrade(hr, 4, "est")  # estimated parameters missing
     assert degrade(hr, 4, "est", params=DegradeParams()).shape == (16, 12, 3)
 
 
 def test_jpeg_only_kinds_isolate_the_quality_distribution():
-    """jpegmix và jpegu chỉ nén: với cùng mức nén, ảnh ra phải trùng bicjpegQ từng bit (không mờ, không nhiễu)."""
+    """jpegmix and jpegu only compress: at the same level the output must equal bicjpegQ bit for bit (no blur, no noise)."""
     from earsr.degrade.pipelines import JPEGU_RANGE, needs_params
     rng = np.random.default_rng(2)
     hr = rng.integers(0, 256, (64, 48, 3), dtype=np.uint8)
@@ -97,9 +97,9 @@ def test_jpeg_only_kinds_isolate_the_quality_distribution():
     refs = [degrade(hr, 4, "bicjpeg75"), degrade(hr, 4, "bicjpeg93")]
     hit = [next(i for i, r in enumerate(refs) if np.array_equal(degrade(hr, 4, "jpegmix", seed=0, key=str(k), params=two), r))
            for k in range(40)]
-    assert set(hit) == {0, 1}                                  # cả hai mức đều được rút, và không có ảnh nào khác
+    assert set(hit) == {0, 1}                                  # both levels are drawn, and no other image appears
     with pytest.raises(ValueError):
-        degrade(hr, 4, "jpegmix")                              # thiếu phân bố mức nén
+        degrade(hr, 4, "jpegmix")                              # distribution of JPEG levels missing
     lo, hi = JPEGU_RANGE
     pool = {q: degrade(hr, 4, f"bicjpeg{q}") for q in range(lo, hi + 1)}
     seen = set()
@@ -112,7 +112,7 @@ def test_jpeg_only_kinds_isolate_the_quality_distribution():
 
 
 def test_est_output_unchanged_by_refactor():
-    """Mã băm cố định của kiểu est: chặn việc sửa pipelines.py làm đổi ảnh LR của các lần chạy đã có."""
+    """Fixed hash of the est kind: guards against an edit of pipelines.py changing the LR images of existing runs."""
     import hashlib
     rng = np.random.default_rng(3)
     hr = rng.integers(0, 256, (64, 48, 3), dtype=np.uint8)
@@ -147,9 +147,9 @@ def test_train_dataset_protocols_and_alignment(tmp_path):
         lr, hr = ds[11]
         assert lr.shape == (3, 24, 24) and hr.shape == (3, 96, 96)
         lr2, hr2 = ds[11]
-        assert (lr == lr2).all() and (hr == hr2).all()      # cùng chỉ số, cùng mẫu
+        assert (lr == lr2).all() and (hr == hr2).all()      # same index, same sample
         assert not (ds[12][1] == hr).all()
-    # LR của patch phải bằng đúng phần cắt của LR cả ảnh (không thu nhỏ riêng patch)
+    # the LR patch must equal exactly the crop of the LR of the whole image (the patch is not downscaled on its own)
     ds = SRTrainDataset(paths, scale=4, protocol="fixed", patch_lr=24, tier=96, hflip=False, seed=1)
     lr, hr = ds[0]
     found = False

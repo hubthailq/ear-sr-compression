@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Ảnh dò thật có mang lưới khối 8×8 của JPEG không? (chẩn đoán cho phép đo nhận dạng, mục 6.5 của bản thảo)
+"""Do the real probe images carry the 8×8 JPEG block grid? (diagnostic for the identification measurement)
 
-  python scripts/probe_blockiness.py            # ghi results/recog/blockiness.json
+  python scripts/probe_blockiness.py            # writes results/recog/blockiness.json
 
-Với mỗi ảnh dò: tỉ số giữa chênh lệch điểm ảnh kề nhau NGANG QUA biên khối 8×8 và chênh lệch bên trong khối. Ảnh JPEG
-giải nén có lưới khối thẳng hàng với biên ảnh nên tỉ số lớn hơn 1; ảnh không nén, hoặc đã bị thu phóng sau khi nén, cho
-tỉ số quanh 1. Cần dữ liệu gốc (data/raw) và danh sách ảnh dò do recog_eval.py ghi (results/recog/*/probes.csv).
+For each probe: ratio of the difference between neighbouring pixels ACROSS an 8×8 block boundary to the difference inside a block. A
+decoded JPEG has a block grid aligned with the image border, so the ratio exceeds 1; an uncompressed image, or one resized after compression, gives
+a ratio near 1. Needs the raw data (data/raw) and the probe list written by recog_eval.py (results/recog/*/probes.csv).
 """
 from __future__ import annotations
 

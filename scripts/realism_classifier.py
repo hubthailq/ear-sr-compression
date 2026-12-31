@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""N2 (a): bộ phân loại "mô phỏng hay thật" trên EarVN1.0.
+"""N2 (a): a "simulated or real" classifier on EarVN1.0.
 
   python scripts/realism_classifier.py --root /path/EarVN1.0 --roles splits/earvn_roles.json \
       --kinds bic generic est --degrade-params configs/degrade_estimated.json --out results/n2_realism.json
 
-Chỉ dùng người có vai 'clf' (tách khỏi nhóm dùng để khớp tham số suy giảm).
-Ảnh nhỏ thật: cạnh ngắn trong --small. Ảnh mô phỏng: tạo từ ảnh lớn của cùng nhóm
-người, đưa về cùng phân bố cạnh ngắn với ảnh nhỏ thật.
-Tiêu chí N2 (a): kiểu 'est' gần 50% hơn kiểu 'generic' (hiệu âm, khoảng tin cậy không chứa 0).
+Uses only subjects with role 'clf' (separate from the group used to fit the degradation parameters).
+Real small images: short side within --small. Simulated images: made from large images of the same
+subjects and brought to the same short-side distribution as the real small images.
+Criterion N2 (a): kind 'est' is closer to 50% than kind 'generic' (negative difference, confidence interval excluding 0).
 """
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ from earsr.io import imread_rgb  # noqa: E402
 
 
 def collect(root: Path, roles: dict, role: str, small: tuple[int, int], scale: int):
-    """Trả về (ảnh nhỏ thật theo người, đường dẫn ảnh lớn theo người)."""
+    """Returns (real small images by subject, paths of large images by subject)."""
     real, large = {}, {}
     for p in sorted(q for q in root.rglob("*") if q.suffix.lower() in wild.EXTS):
         s = p.parent.name
@@ -64,15 +64,15 @@ def main(argv=None) -> dict:
     ap.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     a = ap.parse_args(argv)
     if "est" in a.kinds and not a.degrade_params:
-        raise SystemExit("kiểu 'est' cần --degrade-params")
+        raise SystemExit("kind 'est' needs --degrade-params")
     params = DegradeParams.load(a.degrade_params) if a.degrade_params else None
     roles = json.loads(Path(a.roles).read_text())
     real, large = collect(Path(a.root), roles, a.role, tuple(a.small), a.scale)
     shorts = np.array([min(im.shape[:2]) for v in real.values() for im in v])
     if len(shorts) == 0 or not large:
-        raise SystemExit(f"vai '{a.role}': {len(shorts)} ảnh nhỏ thật, {sum(map(len, large.values()))} ảnh lớn; không đủ")
-    print(f"vai '{a.role}': {len(shorts)} ảnh nhỏ thật của {len(real)} người; "
-          f"{sum(map(len, large.values()))} ảnh lớn của {len(large)} người")
+        raise SystemExit(f"role '{a.role}': {len(shorts)} real small images, {sum(map(len, large.values()))} large images; not enough")
+    print(f"role '{a.role}': {len(shorts)} real small images of {len(real)} subjects; "
+          f"{sum(map(len, large.values()))} large images of {len(large)} subjects")
     rng = np.random.default_rng(a.seed)
     sims = {k: {} for k in a.kinds}
     for s, paths in large.items():
@@ -84,7 +84,7 @@ def main(argv=None) -> dict:
             for j in range(a.sim_per_image):
                 short = int(rng.choice(ok))
                 sd = int(rng.integers(1 << 31))
-                for k in a.kinds:   # cùng cỡ và cùng hạt giống cho mọi kiểu
+                for k in a.kinds:   # same size and same seed for every kind
                     lr = simulate_small(img, short, k, a.scale, params if k == "est" else None, sd, f"{p.name}|{j}")
                     if lr is not None and min(lr.shape[:2]) >= a.patch:
                         sims[k].setdefault(s, []).append(lr)
@@ -95,9 +95,9 @@ def main(argv=None) -> dict:
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1, ensure_ascii=False))
     for k, v in res["kinds"].items():
-        print(f"{k:10s} độ chính xác cân bằng {v['balanced_acc']:.3f} [{v['lo']:.3f}, {v['hi']:.3f}]")
+        print(f"{k:10s} balanced accuracy {v['balanced_acc']:.3f} [{v['lo']:.3f}, {v['hi']:.3f}]")
     for k, v in res["pairs"].items():
-        print(f"|acc−0,5| của {k}: {v['diff_dist_from_chance']:+.3f} [{v['lo']:+.3f}, {v['hi']:+.3f}]")
+        print(f"|acc−0.5| of {k}: {v['diff_dist_from_chance']:+.3f} [{v['lo']:+.3f}, {v['hi']:+.3f}]")
     return res
 
 

@@ -1,16 +1,16 @@
-"""Phần dư nén nằm ở đâu: theo vị trí trong khối 8×8 của ảnh vào và theo tần số.
+"""Where the compression residual lies: by position inside the 8×8 block of the input and by frequency.
 
-Với mỗi mô hình m và mỗi mức nén Q, phần dư theo phân rã của mục 4.2 là
+For each model m and each JPEG level Q, the residual of the decomposition is
     (b-1) E_c = [E'_m - E_m] - [E'_bic - E_bic],
-tức sai số mà nén thêm vào ảnh của mô hình, trừ phần nén thêm vào ảnh của bicubic. Script tách đại lượng này
-  (a) theo khoảng cách (điểm ảnh LR) từ điểm ảnh tới biên khối 8×8 gần nhất: 0 (sát biên), 1, 2, 3 (giữa khối);
-  (b) theo tần số không gian của ảnh sai số (kênh Y, chu kỳ trên điểm ảnh HR, chia thành các vành tròn).
-Cả hai cách tách đều cộng lại đúng bằng phần dư toàn ảnh (cùng vùng bỏ viền), nên đọc được là phần nào chiếm bao nhiêu.
+that is, the error that compression adds to the model output, minus what it adds to the bicubic output. The script splits this quantity
+  (a) by the distance (LR pixels) from the pixel to the nearest 8×8 block boundary: 0 (at the boundary), 1, 2, 3 (block centre);
+  (b) by the spatial frequency of the error image (Y channel, cycles per HR pixel, in rings).
+Both splits add up exactly to the residual of the whole image (same border removed), so each part can be read as a share.
 
-Chỉ chấm trên ảnh LR đã có trong benchmark (bic, bicjpeg93, bicjpeg75), không huấn luyện gì.
+Scores only LR images already in the benchmark (bic, bicjpeg93, bicjpeg75); nothing is trained.
 
-Dùng:  python scripts/analyze_blocks.py --sets ami div2k --tier 144 --out results/mechanism
-       (thử: --limit 5 --models span_ch48)
+Usage:  python scripts/analyze_blocks.py --sets ami div2k --tier 144 --out results/mechanism
+        (quick try: --limit 5 --models span_ch48)
 """
 from __future__ import annotations
 
@@ -34,11 +34,11 @@ PSNR16 = ["span_ch48", "span_ch28", "span_ch26", "rlfn", "efdn", "safmnpp", "smf
           "swinir_light", "rrdb_psnr", "pds26", "pkdsr26", "dscf26", "disp26", "errn26"]
 KINDS = ["bic", "bicjpeg93", "bicjpeg75"]
 SCALE = 4
-FREQ_EDGES = np.linspace(0.0, 0.5, 21)   # 20 vành rộng 0,025, chu kỳ trên điểm ảnh HR; Nyquist của ảnh LR ở 0,125
+FREQ_EDGES = np.linspace(0.0, 0.5, 21)   # 20 rings of width 0.025, cycles per HR pixel; the LR Nyquist is at 0.125
 
 
 def block_class(h: int, w: int, scale: int = SCALE) -> np.ndarray:
-    """Khoảng cách (điểm ảnh LR) tới biên khối 8×8 gần nhất, cho từng điểm ảnh HR: 0..3."""
+    """Distance (LR pixels) to the nearest 8×8 block boundary for every HR pixel: 0..3."""
     def d1(n):
         i = (np.arange(n) // scale) % 8
         return np.minimum(i, 7 - i)
@@ -46,24 +46,24 @@ def block_class(h: int, w: int, scale: int = SCALE) -> np.ndarray:
 
 
 def radial_power(e: np.ndarray) -> np.ndarray:
-    """Phần MSE của ảnh sai số ``e`` nằm trong từng vành tần số (tổng các vành = MSE, theo Parseval)."""
+    """Share of the MSE of the error image ``e`` in each frequency ring (the rings sum to the MSE, by Parseval)."""
     n = e.size
     p = np.abs(np.fft.fft2(e)) ** 2 / (n * n)
     fy = np.fft.fftfreq(e.shape[0])[:, None]
     fx = np.fft.fftfreq(e.shape[1])[None, :]
-    r = np.minimum(np.sqrt(fy ** 2 + fx ** 2), 0.5)   # góc vượt 0,5 dồn vào vành cuối
+    r = np.minimum(np.sqrt(fy ** 2 + fx ** 2), 0.5)   # corners beyond 0.5 go into the last ring
     idx = np.clip(np.digitize(r, FREQ_EDGES[1:-1]), 0, len(FREQ_EDGES) - 2)
     return np.bincount(idx.ravel(), weights=p.ravel(), minlength=len(FREQ_EDGES) - 1)
 
 
 def stats_one(sr: np.ndarray, hr: np.ndarray) -> tuple[np.ndarray, np.ndarray, float]:
-    """(MSE theo lớp vị trí 0..3 [tổng có trọng số = MSE], MSE theo vành tần số, MSE) trên kênh Y, bỏ viền 4 px."""
+    """(MSE by position class 0..3 [weighted sum = MSE], MSE by frequency ring, MSE) on the Y channel, 4 px border removed."""
     e = rgb_to_y(sr) - rgb_to_y(hr)
     cls = block_class(*e.shape)
     b = SCALE
     e, cls = e[b:-b, b:-b], cls[b:-b, b:-b]
     sq = e ** 2
-    by_pos = np.bincount(cls.ravel(), weights=sq.ravel(), minlength=4) / sq.size   # phần đóng góp vào MSE
+    by_pos = np.bincount(cls.ravel(), weights=sq.ravel(), minlength=4) / sq.size   # contribution to the MSE
     return by_pos, radial_power(e), float(sq.mean())
 
 
@@ -85,7 +85,7 @@ def main(argv=None) -> None:
         hrs = [imread_rgb(root / r["file"]) for r in rows]
         keys = [f"{r['subject']}_{r['view']}" for r in rows]
         lrs = {k: [imread_rgb(root / "lr" / f"hr{a.tier}_x{SCALE}_{k}" / f"{key}.png") for key in keys] for k in KINDS}
-        # tỉ lệ điểm ảnh của từng lớp vị trí (để quy về MSE trong lớp)
+        # fraction of pixels in each position class (to convert to per-class MSE)
         frac = np.zeros(4)
         for hr in hrs:
             c = block_class(*hr.shape[:2])[SCALE:-SCALE, SCALE:-SCALE]
@@ -110,7 +110,7 @@ def main(argv=None) -> None:
             print(f"{st} {name}: {time.time() - t0:.1f} s", flush=True)
         path = out / f"blocks_{st}_hr{a.tier}.json"
         path.write_text(json.dumps(res, indent=1))
-        print(f"ghi {path}")
+        print(f"written {path}")
 
 
 if __name__ == "__main__":

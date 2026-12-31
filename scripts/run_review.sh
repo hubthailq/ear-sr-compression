@@ -1,21 +1,21 @@
 #!/usr/bin/env bash
-# Các mốc bổ sung:
-#   1.  Khử nén rồi mới phóng: FBCNN (chế độ mù) rồi bicubic, và FBCNN rồi SPAN công bố   fbcnn_bicubic, fbcnn_span_ch48
-#   2a. RRDB học bằng suy giảm ngoài thực tế, bản tối ưu độ trung thực                    bsrnet, realesrnet
-#   2b. RRDB tinh chỉnh với công thức của SPAN nhánh est (nếu đã có lần chạy runs/REV_*)  scripts/make_rrdb_jobs.sh
-# Chỉ chấm điểm, không huấn luyện. Mỗi mốc một cấu hình; ra số nào báo số đó, không chạy lại với cấu hình khác.
-# Chấm cùng các mốc đã có trong bài (bicubic, SPAN công bố, RRDB công bố, SPAN nhánh est) để so ghép cặp trên cùng ảnh:
-#   AMI      : ba cỡ; ảnh vào sạch, JPEG 93, 85, 75, suy giảm ước lượng                 -> results/rev
-#   EarVN1.0 : nhóm test, cỡ 96; ảnh vào sạch, JPEG 93, 75, suy giảm ước lượng          -> results/rev_earvn
-#   AWEx     : cỡ 96 và 144, cùng bốn kiểu ảnh vào                                       -> results/rev_awex
-#   Nhận dạng trên ảnh nhỏ thật của EarVN1.0 và AWEx, ba mạng nhận dạng                  -> results/recog/rev_*
-#   Độ trễ trên máy này (GPU), ảnh vào 48×68                                             -> results/latency_review.csv
-# File đã có được bỏ qua, nên gọi lại sau khi có thêm lần chạy REV_* (fold 1, 5) là an toàn.
-# Dùng (từ gốc repo):  bash scripts/get_weights.sh          # tải thêm BSRNet, Real-ESRNet, FBCNN (lần đầu)
-#                      nohup bash scripts/run_review.sh > review.log 2>&1 &
-# Biến môi trường: PYTHON; RES (mặc định results); BENCH (mặc định data/bench); RUNS (mặc định runs);
-#                  LIMIT (chỉ chấm N ảnh đầu, để thử); PERCEPTUAL=0 để chạy khi không có LPIPS, DISTS;
-#                  RECOG=0 bỏ phần nhận dạng; LATENCY=0 bỏ phần độ trễ.
+# Additional baselines:
+#   1.  Restore then upscale: FBCNN (blind mode) then bicubic, and FBCNN then published SPAN   fbcnn_bicubic, fbcnn_span_ch48
+#   2a. RRDB trained with real-world degradation, fidelity-oriented versions                    bsrnet, realesrnet
+#   2b. RRDB fine-tuned with the recipe of the SPAN est arm (if runs/REV_* exist)               scripts/make_rrdb_jobs.sh
+# Scoring only, no training. One configuration per baseline; report what comes out, do not rerun with another configuration.
+# Scored together with the baselines already in the paper (bicubic, published SPAN, published RRDB, SPAN est arm) for paired comparison on the same images:
+#   AMI      : three sizes; clean input, JPEG 93, 85, 75, estimated degradation            -> results/rev
+#   EarVN1.0 : test group, size 96; clean input, JPEG 93, 75, estimated degradation        -> results/rev_earvn
+#   AWEx     : sizes 96 and 144, the same four input kinds                                 -> results/rev_awex
+#   Identification on real small images of EarVN1.0 and AWEx, three recognisers            -> results/recog/rev_*
+#   Latency on this machine (GPU), 48×68 input                                             -> results/latency_review.csv
+# Existing files are skipped, so it is safe to call again after more REV_* runs (folds 1, 5) are added.
+# Usage (from the repository root):  bash scripts/get_weights.sh          # also downloads BSRNet, Real-ESRNet, FBCNN (first time)
+#                                    nohup bash scripts/run_review.sh > review.log 2>&1 &
+# Environment variables: PYTHON; RES (default results); BENCH (default data/bench); RUNS (default runs);
+#                        LIMIT (score the first N images only, quick try); PERCEPTUAL=0 to run without LPIPS and DISTS;
+#                        RECOG=0 skips identification; LATENCY=0 skips latency.
 set -euo pipefail
 PY="${PYTHON:-python}"; command -v "$PY" >/dev/null 2>&1 || PY=python3
 RES="${RES:-results}"; BENCH="${BENCH:-data/bench}"; RUNS="${RUNS:-runs}"
@@ -23,14 +23,14 @@ P="configs/degrade_estimated.json"
 PERC="--require-perceptual"; [ "${PERCEPTUAL:-1}" = "0" ] && PERC="--no-perceptual"
 LIM=(); [ -n "${LIMIT:-}" ] && LIM=(--limit "$LIMIT")
 for w in BSRNet.pth RealESRNet_x4plus.pth fbcnn_color.pth; do
-  [ -f "${EARSR_WEIGHTS:-weights}/$w" ] || { echo "LỖI: thiếu trọng số $w; chạy: bash scripts/get_weights.sh" >&2; exit 1; }
+  [ -f "${EARSR_WEIGHTS:-weights}/$w" ] || { echo "ERROR: weight file $w is missing; run: bash scripts/get_weights.sh" >&2; exit 1; }
 done
 shopt -s nullglob
 OURS=("$RUNS"/N2_span-zero+xearvn_pub_rand_x4_hrall_est_f*)
-[ "${#OURS[@]}" -gt 0 ] || { echo "LỖI: không thấy lần chạy SPAN nhánh est ($RUNS/N2_span-zero+xearvn_*_est_f*)" >&2; exit 1; }
+[ "${#OURS[@]}" -gt 0 ] || { echo "ERROR: no SPAN est-arm run found ($RUNS/N2_span-zero+xearvn_*_est_f*)" >&2; exit 1; }
 REV=("$RUNS"/REV_*+*)
 R=("${OURS[@]}" "${REV[@]}")
-echo "mốc đã có: ${#OURS[@]} lần chạy SPAN nhánh est; lần chạy mới REV_*: ${#REV[@]}"
+echo "existing: ${#OURS[@]} SPAN est-arm runs; new REV_* runs: ${#REV[@]}"
 M=(--models bicubic span_ch48 rrdb_psnr bsrnet realesrnet fbcnn_bicubic fbcnn_span_ch48)
 
 "$PY" scripts/evaluate.py --bench "$BENCH/ami" --tiers 96 144 192 --kinds bic bicjpeg93 bicjpeg85 bicjpeg75 est \
@@ -58,4 +58,4 @@ if [ "${LATENCY:-1}" != "0" ]; then
 fi
 
 "$PY" scripts/summarize_review.py --results "$RES"
-echo "Xong. Đọc: $RES/rev_summary/summary.md"
+echo "Done. See: $RES/rev_summary/summary.md"

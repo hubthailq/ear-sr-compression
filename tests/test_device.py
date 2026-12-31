@@ -1,7 +1,7 @@
-"""Ưu tiên GPU, hết bộ nhớ thì xuống CPU, rồi quay lại GPU.
+"""Prefer the GPU, fall back to the CPU when out of memory, then return to the GPU.
 
-Máy kiểm thử không có GPU, nên "thiết bị chính" ở đây là ``cpu:0`` (torch coi là một
-thiết bị hợp lệ) và lỗi hết bộ nhớ được dựng giả đúng kiểu torch ném ra.
+The test machine has no GPU, so the "primary device" here is ``cpu:0`` (torch treats it as a
+valid device) and out-of-memory errors are faked in the same type that torch raises.
 """
 import numpy as np
 import pytest
@@ -13,7 +13,7 @@ GPU = "cpu:0"
 
 
 def _oom():
-    # torch.cuda.OutOfMemoryError có từ torch 1.13 (torch.OutOfMemoryError chỉ có từ 2.5; trên bản mới là cùng một lớp)
+    # torch.cuda.OutOfMemoryError exists from torch 1.13 (torch.OutOfMemoryError only from 2.5; on newer versions they are one class)
     return torch.cuda.OutOfMemoryError("CUDA out of memory. Tried to allocate 20.00 MiB")
 
 
@@ -26,7 +26,7 @@ class Clock:
 
 
 class Flaky:
-    """Đối tượng giả: ``fail`` lần gọi kế tiếp trên thiết bị chính sẽ hết bộ nhớ."""
+    """Fake object: the next ``fail`` calls on the primary device run out of memory."""
 
     def __init__(self):
         self.fail = 0
@@ -70,7 +70,7 @@ def test_stays_on_gpu_while_it_works():
     f, c = Flaky(), Clock()
     r = _runner(f, c)
     assert [r.run(f.call) for _ in range(3)] == [f"ok@{GPU}"] * 3
-    assert f.built == [GPU] and r.calls == {"primary": 3, "cpu": 0}      # bản CPU không bao giờ được dựng
+    assert f.built == [GPU] and r.calls == {"primary": 3, "cpu": 0}      # the CPU copy is never built
 
 
 def test_falls_back_then_returns_to_gpu():
@@ -79,9 +79,9 @@ def test_falls_back_then_returns_to_gpu():
     f.fail = 1
     assert r.run(f.call) == "ok@cpu" and r.last_device == "cpu" and r.fallbacks == 1
     f.tried.clear()
-    c.t = 9.9                                    # còn trong quãng chờ: không đụng tới GPU
+    c.t = 9.9                                    # still waiting: the GPU is not touched
     assert r.run(f.call) == "ok@cpu" and f.tried == ["cpu"]
-    c.t = 10.0                                   # hết quãng chờ: thử GPU, chạy được, ở lại GPU
+    c.t = 10.0                                   # wait over: try the GPU, it works, stay on the GPU
     assert r.run(f.call) == f"ok@{GPU}" and r.last_device == GPU
     assert r.run(f.call) == f"ok@{GPU}" and r.calls == {"primary": 2, "cpu": 2}
 
@@ -94,7 +94,7 @@ def test_backoff_doubles_is_capped_and_resets():
     for _ in range(5):
         before = len(f.tried)
         assert r.run(f.call) == "ok@cpu"
-        assert f.tried[before:] == [GPU, "cpu"]                    # mỗi lần thử lại đều thử GPU trước
+        assert f.tried[before:] == [GPU, "cpu"]                    # every retry tries the GPU first
         waits.append(r._next_try - c.t)
         c.t = r._next_try
     assert waits == [10, 20, 40, 40, 40]
@@ -102,7 +102,7 @@ def test_backoff_doubles_is_capped_and_resets():
     assert r.run(f.call) == f"ok@{GPU}"
     f.fail = 1
     r.run(f.call)
-    assert r._next_try - c.t == 10                                 # một lần thành công đưa quãng chờ về ban đầu
+    assert r._next_try - c.t == 10                                 # one success resets the wait to its initial value
 
 
 def test_out_of_memory_while_building_on_gpu():
@@ -112,7 +112,7 @@ def test_out_of_memory_while_building_on_gpu():
     assert f.built == ["cpu"] and r.last_device == "cpu" and r.calls == {"primary": 0, "cpu": 0}
     assert r.run(f.call) == "ok@cpu"
     c.t = 10
-    assert r.run(f.call) == f"ok@{GPU}" and f.built == ["cpu", GPU]   # dựng lại trên GPU khi GPU trống
+    assert r.run(f.call) == f"ok@{GPU}" and f.built == ["cpu", GPU]   # rebuilt on the GPU once it is free
 
 
 def test_other_errors_are_not_swallowed():
@@ -125,10 +125,10 @@ def test_other_errors_are_not_swallowed():
 
 def test_describe_device_warns_when_no_gpu():
     s = describe_device("cpu")
-    assert "cpu" in s and (torch.cuda.is_available() or "CẢNH BÁO" in s)
+    assert "cpu" in s and (torch.cuda.is_available() or "WARNING" in s)
 
 
-# ----------------------------------------------------------------- chấm ở FP32 đầy đủ (TF32 tắt)
+# ----------------------------------------------------------------- scoring in full FP32 (TF32 off)
 
 def _tf32():
     return torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32
@@ -136,7 +136,7 @@ def _tf32():
 
 @pytest.fixture
 def tf32_on():
-    """Giả lập mặc định của GPU đời mới: TF32 bật cho tích chập."""
+    """Simulate the default of recent GPUs: TF32 on for convolutions."""
     old = _tf32()
     torch.backends.cudnn.allow_tf32 = True
     torch.backends.cuda.matmul.allow_tf32 = True
@@ -151,16 +151,16 @@ def test_full_precision_turns_tf32_off_and_restores(tf32_on):
         assert _tf32() == (False, False)
         with full_precision():
             assert _tf32() == (False, False)
-        assert _tf32() == (False, False)                    # khối lồng nhau không bật lại sớm
+        assert _tf32() == (False, False)                    # nested blocks do not re-enable it early
     assert _tf32() == (True, True)
     with pytest.raises(ZeroDivisionError):
         with full_precision():
             1 / 0
-    assert _tf32() == (True, True)                          # có lỗi vẫn trả lại trạng thái cũ
+    assert _tf32() == (True, True)                          # the previous state is restored even after an error
 
 
 class _Spy(torch.nn.Module):
-    """Mô hình ×4 giả ghi lại trạng thái TF32 ở mỗi lượt gọi."""
+    """Fake ×4 model that records the TF32 state at every call."""
 
     seen: list = []
 
@@ -188,18 +188,18 @@ def test_every_scoring_path_runs_at_full_precision(tf32_on, monkeypatch, tmp_pat
     lr = np.random.default_rng(0).integers(0, 256, (12, 10, 3), dtype=np.uint8)
     hr = np.repeat(np.repeat(lr, 4, 0), 4, 1)
 
-    # 1. hàm dự đoán của kho mô hình (T2, phép thử ngữ cảnh)
+    # 1. predictor of the model registry (T2, context test)
     _Spy.seen = []
     make_predictor("spy", 4, "cpu")(lr)
     assert _Spy.seen == [(False, False)] and _tf32() == (True, True)
 
-    # 2. validation lúc huấn luyện
+    # 2. validation during training
     monkeypatch.setattr(finetune, "val_pairs", lambda *a, **k: [(lr, hr)])
     _Spy.seen = []
     assert finetune.make_validator("x", "x", 2, 4, (40,))(_Spy()) > 60
     assert _Spy.seen == [(False, False)] and _tf32() == (True, True)
 
-    # 3. chấm bằng hàm dự đoán tự cấp (cách train.py chấm test) và số đo cảm nhận đi kèm
+    # 3. scoring with a supplied predictor (how train.py scores the test set) and the accompanying perceptual metrics
     import csv
 
     bench = tmp_path / "bench"
@@ -224,12 +224,12 @@ def test_every_scoring_path_runs_at_full_precision(tf32_on, monkeypatch, tmp_pat
     assert _Spy.seen == [(False, False)] and seen_metric == [(False, False)] and _tf32() == (True, True)
 
 
-# ----------------------------------------------------------------- nối vào đường suy luận
+# ----------------------------------------------------------------- wiring into the inference path
 
 class _FakeSR(torch.nn.Module):
-    """Mô hình ×4 giả (nội suy gần nhất); hết bộ nhớ theo lịch khi đang ở thiết bị chính."""
+    """Fake ×4 model (nearest interpolation); runs out of memory on schedule while on the primary device."""
 
-    schedule: list = []     # dùng chung cho mọi bản sao: True = lượt gọi kế tiếp trên GPU hết bộ nhớ
+    schedule: list = []     # shared by all copies: True = the next call on the GPU runs out of memory
 
     def __init__(self):
         super().__init__()
@@ -271,7 +271,7 @@ def test_predictor_survives_out_of_memory(fake_zoo):
     devices = []
     for i in range(3):
         if i == 2:
-            p.runner.clock.t = 1000.0             # hết quãng chờ
+            p.runner.clock.t = 1000.0             # wait over
         assert np.array_equal(p(lr), want)
         devices.append(p.runner.last_device)
     assert devices == [GPU, "cpu", GPU] and p.runner.fallbacks == 1
@@ -298,17 +298,17 @@ def test_evaluate_records_the_device_of_each_image(fake_zoo, tmp_path):
         w.writeheader()
         w.writerows(rows)
     p = make_predictor("fake", 4, GPU)
-    p.runner.log, p.runner.clock = None, Clock()            # đồng hồ đứng yên: sau khi hết bộ nhớ thì ở lại CPU
+    p.runner.log, p.runner.clock = None, Clock()            # the clock stands still: after running out of memory it stays on the CPU
     _FakeSR.schedule = [False, True]
     out = evaluate_on_bench("fake", bench, 40, 4, "bic", None, tmp_path / "o.csv", device=GPU, predictor=p)
     with open(out, newline="") as f:
         got = list(csv.DictReader(f))
     assert [r["device"] for r in got] == [GPU, "cpu", "cpu", "cpu"]
-    assert all(float(r["psnr_y"]) > 60 for r in got)        # đầu ra đúng trên cả hai thiết bị
+    assert all(float(r["psnr_y"]) > 60 for r in got)        # correct output on both devices
 
 
 def test_latency_benchmark_waits_and_retries_but_never_measures_on_cpu(monkeypatch, tmp_path):
-    """Đo độ trễ: hết bộ nhớ thì đo lại trên cùng thiết bị; hết lượt thử thì ghi dòng lỗi và đi tiếp."""
+    """Latency measurement: retry on the same device when out of memory; after the last retry record an error row and continue."""
     import csv
     import importlib.util
     import sys
@@ -318,7 +318,7 @@ def test_latency_benchmark_waits_and_retries_but_never_measures_on_cpu(monkeypat
     spec = importlib.util.spec_from_file_location("bench_local", root / "scripts" / "bench_local.py")
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    plan = {"bicubic": 2, "spanvar_zero": 99}            # số lần hết bộ nhớ của từng mô hình
+    plan = {"bicubic": 2, "spanvar_zero": 99}            # number of out-of-memory errors per model
     seen = []
 
     def fake_measure(model, hw, device, warmup, runs, half):
@@ -332,14 +332,14 @@ def test_latency_benchmark_waits_and_retries_but_never_measures_on_cpu(monkeypat
     monkeypatch.setattr(mod, "measure_latency", fake_measure)
     monkeypatch.setattr(mod, "all_variants", lambda: ["zero", "replicate"])
     out = tmp_path / "lat.csv"
-    monkeypatch.setattr(sys, "argv", ["bench_local.py", "--out", str(out), "--device", GPU, "--groups", "khong-co",
+    monkeypatch.setattr(sys, "argv", ["bench_local.py", "--out", str(out), "--device", GPU, "--groups", "no-such-group",
                                       "--oom-retries", "2", "--oom-wait", "0"])
     mod.main()
     with open(out, newline="") as f:
         rows = {r["name"]: r for r in csv.DictReader(f)}
-    assert rows["bicubic"]["median_ms"] == "1.0" and not rows["bicubic"]["error"]      # đo được ở lần thử thứ ba
-    assert "hết bộ nhớ" in rows["spanvar_zero"]["error"] and rows["spanvar_zero"]["median_ms"] == ""
-    assert rows["spanvar_replicate"]["median_ms"] == "1.0"                              # mô hình sau vẫn được đo
+    assert rows["bicubic"]["median_ms"] == "1.0" and not rows["bicubic"]["error"]      # measured on the third attempt
+    assert "out of memory" in rows["spanvar_zero"]["error"] and rows["spanvar_zero"]["median_ms"] == ""
+    assert rows["spanvar_replicate"]["median_ms"] == "1.0"                              # the following model is still measured
     assert {d for _, d in seen} == {GPU} and [n for n, _ in seen].count("spanvar_zero") == 3
 
 
@@ -364,11 +364,11 @@ def test_perceptual_metric_falls_back_instead_of_nan():
     a = np.zeros((8, 8, 3), np.uint8)
     b = np.full((8, 8, 3), 255, np.uint8)
     assert pm.available == ["fake"]
-    assert pm(a, b) == {"fake": 1.0}                        # lượt đầu hết bộ nhớ trên GPU: vẫn ra số, không NaN
+    assert pm(a, b) == {"fake": 1.0}                        # first call out of memory on the GPU: a number still comes out, not NaN
     assert state["built"] == [GPU, "cpu"] and pm.fn["fake"].last_device == "cpu"
     pm.fn["fake"].clock.t = 1000.0
     assert pm(a, b) == {"fake": 1.0} and pm.fn["fake"].last_device == GPU
-    # lỗi khác hết bộ nhớ vẫn cho NaN như trước
+    # errors other than out of memory still give NaN as before
     pm._add("bad", lambda d: d, lambda net, x, y: 1 / 0)
     pm.fn["bad"].log = None
     assert np.isnan(pm(a, b)["bad"])

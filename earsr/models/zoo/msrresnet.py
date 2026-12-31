@@ -1,5 +1,5 @@
-"""MSRResNet (SRResNet không batch-norm), 16 khối, 64 kênh; cỡ tương đương
-EDSR-baseline. Tên tham số theo trọng số ``msrresnet_x4_psnr.pth`` của KAIR."""
+"""MSRResNet (SRResNet without batch normalisation), 16 blocks, 64 channels; comparable in size to
+EDSR-baseline. Parameter names follow KAIR's ``msrresnet_x4_psnr.pth``."""
 from __future__ import annotations
 
 import torch.nn as nn
@@ -20,7 +20,7 @@ class MSRResNet(nn.Module):
     def __init__(self, in_nc: int = 3, out_nc: int = 3, nc: int = 64, nb: int = 16, upscale: int = 4):
         super().__init__()
         if upscale != 4:
-            raise ValueError("chỉ có trọng số công bố cho ×4")
+            raise ValueError("published weights exist for ×4 only")
         self.upscale = upscale
         self.conv_first = nn.Conv2d(in_nc, nc, 3, 1, 1)
         self.recon_trunk = nn.Sequential(*[ResidualBlockNoBN(nc) for _ in range(nb)])

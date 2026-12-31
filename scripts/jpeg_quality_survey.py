@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Mức JPEG của mọi ảnh tai nhỏ thật trong EarVN1.0 (cạnh ngắn 24-48 px), đọc từ bảng lượng tử của file.
+"""JPEG level of every real small ear image of EarVN1.0 (short side 24-48 px), read from the quantisation table of the file.
 
-Chỉ đọc phần đầu file, không giải mã ảnh; không dùng để huấn luyện hay chọn gì. Dùng cho mô tả phân bố mức nén
-của cả bộ (nhóm 16 người "fit" chỉ dùng để khớp suy giảm huấn luyện).
+Reads file headers only, without decoding; not used to train or to choose anything. Used to describe the distribution of JPEG
+levels of the whole set (the 16 "fit" subjects are used only to fit the training degradation).
 
   python scripts/jpeg_quality_survey.py --root data/raw/EarVN1.0 --out results/jpeg_quality_earvn.csv
 """
@@ -41,7 +41,7 @@ def main(argv=None) -> None:
         w = csv.writer(f)
         w.writerow(["subject", "role", "jpeg_q", "images"])
         w.writerows([*k, v] for k, v in sorted(n.items()))
-    print(f"{a.out}: {sum(n.values())} ảnh nhỏ của {len({k[0] for k in n})} người, từ {len(files)} ảnh")
+    print(f"{a.out}: {sum(n.values())} small images of {len({k[0] for k in n})} subjects, from {len(files)} images")
 
 
 if __name__ == "__main__":

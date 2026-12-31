@@ -1,5 +1,5 @@
-"""Dựng mô hình, dữ liệu và hàm validation cho một lần tinh chỉnh trên ảnh tai;
-nạp lại mô hình từ thư mục của một lần chạy."""
+"""Build the model, data and validation function of one fine-tuning run on ear images;
+reload a model from the folder of a run."""
 from __future__ import annotations
 
 import copy
@@ -30,22 +30,22 @@ def _load_ckpt_model(path: str | Path) -> dict:
     return sd["model"] if isinstance(sd, dict) and "model" in sd else sd
 
 
-# Mã lần chạy không cho gạch dưới trong tên thân (earsr/runid.py), nên mô hình trong kho có gạch dưới cần tên ngắn.
+# Run ids do not allow underscores in the backbone name (earsr/runid.py), so registry models with underscores need a short name.
 TRAIN_ALIAS = {"rrdb": "rrdb_psnr", "swinir": "swinir_light"}
 
 
 def build_trainable(backbone: str, variant: str, pretrain: str, scale: int,
                     init_ckpt: str | Path | None = None, wdir: Path | None = None) -> nn.Module:
-    """Mô hình ở dạng huấn luyện, nhận và trả tensor [0, 1].
+    """A model in training form, taking and returning tensors in [0, 1].
 
-    backbone 'span': SPAN cấu hình được (``variant`` chọn kiểu đệm và hình dạng).
-      pretrain 'pub' chỉ hợp lệ khi số kênh và số khối khớp trọng số công bố
-      (48 kênh, 6 khối) và hệ số ×4. Kiểu đệm không có tham số, nên 'pub' đi được
-      với kiểu đệm khác: đó là phép thử rẻ "trọng số công bố, đổi kiểu đệm, rồi
-      tinh chỉnh" (mốc và biến thể cùng xuất phát từ một bộ trọng số).
-    backbone khác: một mô hình trong kho, bọc trong ``SRModel`` (lo dải giá trị
-      và bội số kích thước). ``variant`` chỉ nhận kiểu đệm (zero, replicate,
-      reflect), áp cho mọi tích chập có đệm của mạng.
+    backbone 'span': the configurable SPAN (``variant`` selects padding and shape).
+      pretrain 'pub' is valid only when the channel and block counts match the published weights
+      (48 channels, 6 blocks) and the scale is ×4. The padding mode has no parameters, so 'pub' works
+      with other padding modes: a cheap test "published weights, change the padding, then
+      fine-tune" (baseline and variant start from the same weights).
+    other backbones: a registry model, wrapped in ``SRModel`` (which handles the value range
+      and size multiple). ``variant`` accepts a padding mode only (zero, replicate,
+      reflect), applied to every padded convolution of the network.
     """
     variant = arch_part(variant)
     if backbone == "span":
@@ -53,36 +53,36 @@ def build_trainable(backbone: str, variant: str, pretrain: str, scale: int,
                                  img_range=SPAN_PUB_IMG_RANGE if pretrain == "pub" else 1.0)
         if pretrain == "pub":
             if not has_published_channels(variant) or scale != 4:
-                raise ValueError("trọng số công bố chỉ dùng được cho thân 48 kênh, 6 khối ở ×4; "
-                                 "hình dạng khác cần init_ckpt từ tiền huấn luyện")
+                raise ValueError("published weights fit the 48-channel, 6-block backbone at ×4 only; "
+                                 "other shapes need init_ckpt from pre-training")
             net.load_state_dict(load_state(SPECS["span_ch48"], wdir), strict=True)
         elif pretrain != "none":
             if init_ckpt is None:
-                raise ValueError(f"pretrain='{pretrain}' cần init_ckpt")
+                raise ValueError(f"pretrain='{pretrain}' needs init_ckpt")
             net.load_state_dict(_load_ckpt_model(init_ckpt), strict=True)
         return net
     backbone = TRAIN_ALIAS.get(backbone, backbone)
     if backbone not in SPECS:
-        raise KeyError(f"không có backbone '{backbone}'")
+        raise KeyError(f"no backbone '{backbone}'")
     spec = SPECS[backbone]
     if spec.scale != scale:
-        raise ValueError(f"{backbone} là mô hình ×{spec.scale}")
+        raise ValueError(f"{backbone} is a ×{spec.scale} model")
     if variant not in PAD_ALIAS:
-        raise ValueError(f"backbone '{backbone}' chỉ nhận variant là kiểu đệm {sorted(PAD_ALIAS)}; nhận '{variant}'")
+        raise ValueError(f"backbone '{backbone}' accepts a padding mode as variant only {sorted(PAD_ALIAS)}; got '{variant}'")
     net = spec.build()
     if pretrain == "pub":
         net.load_state_dict(load_state(spec, wdir), strict=True)
     if PAD_ALIAS[variant] != "zeros":
         if not spec.local_only:
-            raise ValueError(f"'{backbone}' có phép toán không cục bộ; đổi kiểu đệm chưa được kiểm cho mô hình này")
+            raise ValueError(f"'{backbone}' has non-local operations; changing the padding has not been tested for this model")
         if set_padding_mode(net, variant) == 0:
-            raise RuntimeError(f"không tìm thấy tích chập có đệm nào trong '{backbone}'")
+            raise RuntimeError(f"no padded convolution found in '{backbone}'")
     model = SRModel(net, spec)
     if pretrain not in ("pub", "none"):
         if init_ckpt is None:
-            raise ValueError(f"pretrain='{pretrain}' cần init_ckpt")
+            raise ValueError(f"pretrain='{pretrain}' needs init_ckpt")
         model.load_state_dict(_load_ckpt_model(init_ckpt), strict=True)
-    # trọng số công bố ở dạng đã gộp (SPAN 28 và 26 kênh): mở gradient cho tích chập đã gộp
+    # published weights in merged form (SPAN with 28 and 26 channels): enable gradients on the merged convolution
     for m in model.modules():
         if isinstance(m, Conv3XC) and m.deploy:
             m.unfreeze_deploy()
@@ -90,8 +90,8 @@ def build_trainable(backbone: str, variant: str, pretrain: str, scale: int,
 
 
 def build_n3(variant: str, scale: int, backbone_ckpt: str | Path | None = None, hidden: int = 16) -> TwoHeadGated:
-    """Mô hình hai đầu và cổng trên thân SPAN. ``backbone_ckpt``: thân đã tinh chỉnh
-    (bắt buộc với cấu hình A). Đầu kết cấu khởi tạo bằng bản sao của đầu trung thực."""
+    """Two heads and a gate on the SPAN backbone. ``backbone_ckpt``: a fine-tuned backbone
+    (required for configuration A). The texture head is initialised as a copy of the fidelity head."""
     net = build_span_variant(arch_part(variant), scale=scale, deploy=False)
     if backbone_ckpt is not None:
         net.load_state_dict(_load_ckpt_model(backbone_ckpt), strict=True)
@@ -101,7 +101,7 @@ def build_n3(variant: str, scale: int, backbone_ckpt: str | Path | None = None, 
 
 
 def trainable_fraction(model: nn.Module) -> float:
-    """Tỉ lệ tham số có gradient, không tính bản gộp ``eval_conv`` của dạng huấn luyện."""
+    """Fraction of parameters with gradients, not counting the merged ``eval_conv`` of the training form."""
     tot = tr = 0
     for n, p in model.named_parameters():
         if ".eval_conv." in n and not p.requires_grad:
@@ -120,12 +120,12 @@ def make_train_set(ami_raw, folds_path, fold: int, scale: int, protocol: str, ti
                    degrade_kind: str = "bic", params: DegradeParams | None = None, seed: int = 0,
                    extra_paths: list | None = None, extra_min_downscale: float = 2.0,
                    extra_prob: float | None = None, landmarks: dict | None = None, **ds_kw):
-    """Tập huấn luyện của một fold: ảnh AMI của người train, cộng (tùy chọn) ảnh thêm.
+    """Training set of a fold: AMI images of the training subjects, plus (optionally) extra images.
 
-    ``extra_paths``: ảnh ngoài AMI (EarVN1.0 nhóm train, ảnh của bộ điểm mốc). Chúng
-    đi vào một bộ riêng với biên an toàn ``extra_min_downscale`` và được trộn với
-    xác suất ``extra_prob`` (mặc định theo tỉ lệ số ảnh). Với giao thức 'native',
-    ảnh thêm vẫn dùng 'rand' (cắt từ ảnh gốc không có nghĩa với ảnh cỡ bất kỳ).
+    ``extra_paths``: non-AMI images (EarVN1.0 train group, images of the landmark set). They
+    form a separate dataset with safety margin ``extra_min_downscale`` and are mixed with
+    probability ``extra_prob`` (default: proportional to image count). With protocol 'native',
+    extra images still use 'rand' (cropping from originals is meaningless for images of arbitrary size).
     """
     common = dict(scale=scale, patch_lr=patch_lr, tier=tier, degrade_kind=degrade_kind, params=params,
                   seed=seed, landmarks=landmarks, **ds_kw)
@@ -140,7 +140,7 @@ def make_train_set(ami_raw, folds_path, fold: int, scale: int, protocol: str, ti
 
 def val_pairs(bench_root: str | Path, folds_path: str | Path, fold: int, scale: int, tiers: tuple[int, ...],
               kind: str = "bic") -> list[tuple[np.ndarray, np.ndarray]]:
-    """Các cặp (LR, HR) đã lưu của người validation."""
+    """Stored (LR, HR) pairs of the validation subjects."""
     bench_root = Path(bench_root)
     subj = set(load_folds(folds_path)["folds"][str(fold)]["val"])
     pairs = []
@@ -149,31 +149,31 @@ def val_pairs(bench_root: str | Path, folds_path: str | Path, fold: int, scale: 
             lr_path = bench_root / "lr" / f"hr{r['tier']}_x{scale}_{kind}" / f"{r['subject']}_{r['view']}.png"
             pairs.append((imread_rgb(lr_path), imread_rgb(bench_root / r["file"])))
     if not pairs:
-        raise RuntimeError("tập validation rỗng")
+        raise RuntimeError("the validation set is empty")
     return pairs
 
 
 def make_validator(bench_root: str | Path, folds_path: str | Path, fold: int, scale: int, tiers: tuple[int, ...],
                    kind: str = "bic", device: str = "cpu", metric: str = "psnr", perceptual=None):
-    """Hàm ``validate(model) -> số`` (càng cao càng tốt) trên ảnh của người validation.
+    """A function ``validate(model) -> number`` (higher is better) on the images of the validation subjects.
 
-    metric 'psnr': PSNR-Y trung bình. metric 'lpips': trừ LPIPS trung bình (cần
-    ``perceptual`` là một ``PerceptualMetrics`` có lpips), dùng để chọn checkpoint
-    cho mô hình cảm nhận. Dùng ảnh HR và LR đã lưu của benchmark, nên validation
-    đo đúng thứ sẽ đo ở test, nhưng trên người khác.
+    metric 'psnr': mean PSNR-Y. metric 'lpips': minus mean LPIPS (needs
+    ``perceptual`` to be a ``PerceptualMetrics`` with lpips), used to choose the checkpoint
+    of a perceptual model. Uses the stored HR and LR images of the benchmark, so validation
+    measures exactly what the test measures, on different subjects.
     """
     pairs = val_pairs(bench_root, folds_path, fold, scale, tiers, kind)
     if metric == "lpips" and (perceptual is None or "lpips" not in perceptual.available):
-        raise RuntimeError("metric='lpips' cần PerceptualMetrics có lpips")
+        raise RuntimeError("metric='lpips' needs PerceptualMetrics with lpips")
     if metric not in ("psnr", "lpips"):
-        raise ValueError("metric phải là psnr hoặc lpips")
+        raise ValueError("metric must be psnr or lpips")
 
     @torch.no_grad()
     def validate(model: nn.Module) -> float:
         dev = next(model.parameters()).device
         vals = []
         for lr, hr in pairs:
-            with full_precision():   # validation đo đúng như test: FP32 đầy đủ, không TF32
+            with full_precision():   # validation measures exactly as the test does: full FP32, no TF32
                 sr = to_uint8(model(to_tensor(lr).to(dev)))
             if metric == "psnr":
                 vals.append(psnr(crop_border(rgb_to_y(sr), scale), crop_border(rgb_to_y(hr), scale)))
@@ -184,18 +184,18 @@ def make_validator(bench_root: str | Path, folds_path: str | Path, fold: int, sc
     return validate
 
 
-# ----------------------------------------------------------------- nạp lại từ một lần chạy
+# ----------------------------------------------------------------- reload from a run
 
 def load_run_model(run_dir: str | Path, ckpt: str = "best") -> tuple[nn.Module, dict]:
-    """Dựng lại mô hình của một lần chạy (``train.py`` hoặc ``pretrain.py``) từ
-    ``config.json`` và nạp ``ckpt/{ckpt}.pt``. Trả về (mô hình ở chế độ eval, cấu hình)."""
+    """Rebuild the model of a run (``train.py`` or ``pretrain.py``) from
+    ``config.json`` and load ``ckpt/{ckpt}.pt``. Returns (model in eval mode, configuration)."""
     run_dir = Path(run_dir)
     with open(run_dir / "config.json") as f:
         cfg = json.load(f)
     ex = cfg.get("extra", {})
     for k in ("backbone", "variant", "scale"):
         if k not in ex:
-            raise KeyError(f"{run_dir}/config.json thiếu extra.{k}")
+            raise KeyError(f"{run_dir}/config.json lacks extra.{k}")
     kind = ex.get("model_kind", "plain")
     if kind == "n3":
         model = build_n3(ex["variant"], int(ex["scale"]))
@@ -207,14 +207,14 @@ def load_run_model(run_dir: str | Path, ckpt: str = "best") -> tuple[nn.Module, 
 
 def predictor_from_run(run_dir: str | Path, device: str = "cpu", ckpt: str = "best",
                        gate_bias: float | None = None, gate: float | None = None):
-    """Hàm ``lr uint8 -> sr uint8`` của một lần chạy. Với mô hình N3: ``gate_bias``
-    chọn điểm vận hành; ``gate`` = 1,0 hoặc 0,0 ép lấy đúng một đầu."""
+    """The ``lr uint8 -> sr uint8`` function of a run. For N3 models: ``gate_bias``
+    selects the operating point; ``gate`` = 1.0 or 0.0 forces exactly one head."""
     model, cfg = load_run_model(run_dir, ckpt)
     two_heads = isinstance(model, TwoHeadGated)
     if two_heads and gate_bias is not None:
         model.gate_bias = float(gate_bias)
-    # Bản CPU là ``model``; bản trên ``device`` là một bản sao. Hết bộ nhớ GPU thì ảnh đó chạy trên CPU
-    # và GPU được thử lại sau (earsr/device.py).
+    # The CPU copy is ``model``; the copy on ``device`` is a duplicate. When the GPU is out of memory, that image runs on the CPU
+    # and the GPU is retried later (earsr/device.py).
     runner = GpuFirst(lambda dev: model if dev == "cpu" else copy.deepcopy(model).to(dev), device,
                       name=str(cfg.get("run_id", ""))).warm()
 

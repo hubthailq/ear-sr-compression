@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tổng hợp phép thử ngữ cảnh.  python scripts/summarize_context.py --in results/t6_context --out results/t6_summary"""
+"""Summarise the context test.  python scripts/summarize_context.py --in results/t6_context --out results/t6_summary"""
 from __future__ import annotations
 
 import argparse

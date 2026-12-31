@@ -1,32 +1,32 @@
-DO DO TRE TREN JETSON (T3)
-==========================
+LATENCY MEASUREMENT ON A JETSON (T3)
+====================================
 
-Thu muc nay tu chua: chi can chep sang Jetson, khong can PyTorch, khong can ma nguon cua project.
+This folder is self-contained: copy it to the Jetson. Neither PyTorch nor the source code of the project is needed.
 
-1. Tren may huan luyen (da lam san neu thu muc onnx/ co file):
+1. On the training machine (already done if onnx/ contains files):
        python scripts/export_for_device.py
-   Lenh nay tao onnx/*.onnx (opset 13) va onnx/index.json.
+   This creates onnx/*.onnx (opset 13) and onnx/index.json.
 
-2. Chep ca thu muc deploy_jetson sang Jetson (scp hoac USB).
+2. Copy the whole deploy_jetson folder to the Jetson (scp or USB).
 
-3. Tren Jetson, khoa che do nguon TRUOC khi do:
+3. On the Jetson, lock the power mode BEFORE measuring:
        sudo nvpmodel -m 0
        sudo jetson_clocks
 
-4. Chay:
+4. Run:
        python3 bench_trtexec.py --note "Jetson Nano 4GB, JetPack 4.6.1, nvpmodel -m 0, jetson_clocks"
 
-5. Gui lai: latency_trt.csv va thu muc logs/.
+5. Keep latency_trt.csv and the logs/ folder.
 
-Doc ket qua:
-- status = ok            : co so do; cot median_ms va p_ms (phan vi 95).
-- status = build_failed  : TensorRT khong dung duoc engine. Voi cac file spanvar_replicate va
-                           spanvar_reflect, day chinh la cau tra loi cho cau hoi "thiet bi co ho tro
-                           kieu dem nay khong". Cot error ghi ly do.
-- Kieu dem nao cham hon spanvar_zero qua 10% thi bi loai khoi T6 (iv).
+Reading the results:
+- status = ok            : measured; columns median_ms and p_ms (95th percentile).
+- status = build_failed  : TensorRT could not build the engine. For the spanvar_replicate and
+                           spanvar_reflect files this answers the question "does the device support
+                           this padding type". The error column gives the reason.
+- A padding type more than 10% slower than spanvar_zero is dropped from T6 (iv).
 
-LUU Y: bench_trtexec.py chua duoc chay thu tren thiet bi that (luc viet chua co Jetson).
-Neu trtexec tren may ban in dong Latency theo dang khac, cot so do se trong nhung log tho van
-nam trong logs/; gui lai log do la du.
+NOTE: bench_trtexec.py has not been run on a real device (no Jetson was available when it was written).
+If trtexec on your machine prints the Latency line in another form, the columns are empty but the raw logs are
+still in logs/.
 
-Dien thoai Android: chua co script. Se viet khi biet doi may (TFLite GPU delegate hoac NNAPI).
+Android phone: there is no script here; see docs/ANDROID.md.

@@ -1,4 +1,4 @@
-"""Kiểu suy giảm cho đối chứng thứ tự và phép tách phần dư của scripts/analyze_blocks.py."""
+"""Degradation types for the order control and the residual split of scripts/analyze_blocks.py."""
 import sys
 from pathlib import Path
 

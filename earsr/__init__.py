@@ -1,7 +1,7 @@
 """earsr_rt: efficient super-resolution for small ear images.
 
-Giai đoạn 1 (không huấn luyện): dựng benchmark, đánh giá mô hình có sẵn,
-phép thử ngữ cảnh, đo độ trễ.  Giai đoạn 2: tiền huấn luyện, tinh chỉnh,
-biến thể thân (kiểu đệm, sâu và rộng).
+Stage 1 (no training): build the benchmarks, evaluate existing models,
+run the context test, measure latency. Stage 2: pre-training, fine-tuning,
+backbone variants (padding, depth and width).
 """
 __version__ = "0.1.0"

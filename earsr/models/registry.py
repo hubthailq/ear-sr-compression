@@ -1,8 +1,8 @@
-"""Kho mô hình: tên -> kiến trúc, trọng số, quy ước vào ra.
+"""Model registry: name -> architecture, weights, input and output conventions.
 
-Mọi mô hình được bọc trong ``SRModel`` để có cùng giao diện: nhận tensor RGB
-trong [0, 1] cỡ bất kỳ, trả tensor RGB trong [0, 1] (chưa cắt ngưỡng) lớn gấp
-``scale`` lần.
+Every model is wrapped in ``SRModel`` to give the same interface: it takes an RGB tensor
+in [0, 1] of any size and returns an RGB tensor in [0, 1] (not clipped) ``scale``
+times larger.
 """
 from __future__ import annotations
 
@@ -23,21 +23,21 @@ class ModelSpec:
     name: str
     scale: int
     build: Callable[[], nn.Module]
-    weights: str | None = None          # tên file trong thư mục trọng số
-    ckpt_key: str | None = None         # 'params', 'params_ema' ... hoặc None nếu file là state_dict
+    weights: str | None = None          # file name in the weights folder
+    ckpt_key: str | None = None         # 'params', 'params_ema' ... or None if the file is a state_dict
     convert: Callable[[dict], dict] | None = None
-    data_range: float = 1.0             # 255 nếu mạng học trên dải 0..255
-    window: int = 1                     # bội số kích thước mà mạng cần (SwinIR: 8)
+    data_range: float = 1.0             # 255 if the network was trained on 0..255
+    window: int = 1                     # size multiple the network requires (SwinIR: 8)
     group: str = "light"                # light | mid | perceptual | upper
     objective: str = "psnr"             # psnr | gan
-    pretrain: str = "?"                 # dữ liệu tiền huấn luyện, theo nguồn công bố
-    local_only: bool = True             # True nếu thân chỉ có phép toán cục bộ (kiểm thử kiểu đệm áp được)
+    pretrain: str = "?"                 # pre-training data, as published
+    local_only: bool = True             # True if the backbone has local operations only (the padding test applies)
     source: str = ""
     note: str = ""
 
 
 class SRModel(nn.Module):
-    """Bọc một mạng SR để thống nhất dải giá trị và yêu cầu kích thước."""
+    """Wraps an SR network to unify the value range and size requirements."""
 
     def __init__(self, net: nn.Module, spec: ModelSpec):
         super().__init__()
@@ -50,16 +50,16 @@ class SRModel(nn.Module):
         if win > 1:
             ph, pw = (win - h % win) % win, (win - w % win) % win
             if ph or pw:
-                # cách của mã test SwinIR: nối ảnh lật rồi cắt
+                # as in the SwinIR test code: concatenate the flipped image and crop
                 x = torch.cat([x, torch.flip(x, [2])], 2)[:, :, : h + ph, :]
                 x = torch.cat([x, torch.flip(x, [3])], 3)[:, :, :, : w + pw]
         y = self.net(x * self.spec.data_range) / self.spec.data_range
         return y[..., : h * s, : w * s]
 
 
-# Dải giá trị mà trọng số SPAN 48 kênh chính thức được học (ảnh vào nhân 255). Mọi nơi nạp bộ trọng số
-# đó vào một thân SPAN tự dựng phải dùng đúng hằng số này (sai dải thì PSNR Set5 tụt từ 32,20 xuống 12,70 dB
-# mà không báo lỗi).
+# Value range the official 48-channel SPAN weights were trained on (input multiplied by 255). Every place that loads those
+# weights into a self-built SPAN backbone must use this constant (with the wrong range, Set5 PSNR drops from 32.20 to 12.70 dB
+# without any error).
 SPAN_PUB_IMG_RANGE = 255.0
 
 
@@ -132,64 +132,64 @@ _EDSR = "https://github.com/sanghyun-son/EDSR-PyTorch"
 _SPAN = "https://github.com/hongyuanyu/SPAN"
 
 SPECS: dict[str, ModelSpec] = {s.name: s for s in [
-    # --- nhẹ, tối ưu PSNR ---
+    # --- lightweight, PSNR-oriented ---
     ModelSpec("span_ch48", 4, _span(48, False, img_range=SPAN_PUB_IMG_RANGE), "span_ch48_x4_official.pth", "params_ema",
               group="light", pretrain="DF2K", source=_SPAN,
-              note="SPAN 48 kênh, trọng số chính thức của tác giả (spanx4_ch48.pth trong span.zip; dạng huấn luyện, "
-                   "gộp khi nạp; img_range=255). Trong bài SPAN, bản 48 kênh (426 nghìn tham số) mang tên SPAN-S; "
-                   "bản 52 kênh mới mang tên SPAN."),
+              note="SPAN with 48 channels, the authors' official weights (spanx4_ch48.pth in span.zip; training form, "
+                   "merged at load time; img_range=255). In the SPAN paper the 48-channel version (426k parameters) is called SPAN-S; "
+                   "the 52-channel version is called SPAN."),
     ModelSpec("span_ch48_t44", 4, _span(48, False), "team44_SPANx4.pth", "params", group="light",
-              pretrain="theo đội 44 NTIRE 2025 (chưa xác minh)", source=_NT25,
-              note="SPAN 48 kênh, trọng số của đội 44 NTIRE 2025 (img_range=1). Không dùng trong bài."),
+              pretrain="as used by NTIRE 2025 team 44 (not verified)", source=_NT25,
+              note="SPAN with 48 channels, weights of NTIRE 2025 team 44 (img_range=1). Not used in the paper."),
     ModelSpec("span_ch28", 4, _span(28, True, img_range=255.0), "team38_span_ch28_slim.pth", None, group="light",
-              pretrain="theo đội 38 NTIRE 2024", source=_NT24, note="SPAN 28 kênh, bản thắng NTIRE 2024 ESR; img_range=255 như mã test của NTIRE"),
+              pretrain="as used by NTIRE 2024 team 38", source=_NT24, note="SPAN with 28 channels, winner of NTIRE 2024 ESR; img_range=255 as in the NTIRE test code"),
     ModelSpec("span_ch26", 4, _span(26, True, img_range=255.0), "team39_spantiny_ch26_slim.pth", None, group="light",
-              pretrain="theo đội 39 NTIRE 2024", source=_NT24, note="SPAN-tiny 26 kênh"),
+              pretrain="as used by NTIRE 2024 team 39", source=_NT24, note="SPAN-tiny, 26 channels"),
     ModelSpec("rlfn", 4, _rlfn, "team00_rlfn.pth", None, data_range=255.0, group="light", local_only=False,
-              pretrain="DIV2K+Flickr2K (theo bài RLFN)", source=_NT24, note="mốc của NTIRE 2024 ESR; có ESA (max-pool bước lớn)"),
+              pretrain="DIV2K+Flickr2K (per the RLFN paper)", source=_NT24, note="baseline of NTIRE 2024 ESR; has ESA (large-stride max-pool)"),
     ModelSpec("efdn", 4, _efdn, "team00_EFDN.pth", None, group="light", local_only=False,
-              pretrain="theo NTIRE 2023", source=_NT25, note="mốc của NTIRE 2025 ESR; đầu ra bị cắt ngưỡng trong mạng"),
+              pretrain="as used in NTIRE 2023", source=_NT25, note="baseline of NTIRE 2025 ESR; the output is clipped inside the network"),
     ModelSpec("safmnpp", 4, _safmnpp, "team23_safmnpp.pth", "params_ema", group="light", local_only=False,
-              pretrain="theo đội 23 NTIRE 2024", source=_NT24, note="SAFMN++; có gộp thích nghi nhiều tỉ lệ"),
+              pretrain="as used by NTIRE 2024 team 23", source=_NT24, note="SAFMN++; has multi-scale adaptive pooling"),
     ModelSpec("smfan", 4, _smfan, "team24_smfan.pth", "params_ema", group="light", local_only=False,
-              pretrain="theo đội 24 NTIRE 2024", source=_NT24, note="SMFANet bản NTIRE"),
-    # --- cỡ vừa ---
+              pretrain="as used by NTIRE 2024 team 24", source=_NT24, note="NTIRE version of SMFANet"),
+    # --- medium size ---
     ModelSpec("msrresnet", 4, _msrresnet, "msrresnet_x4_psnr.pth", None, group="mid",
-              pretrain="không rõ (KAIR không nêu; README của KAIR liệt kê DIV2K và Flickr2K)", source=_KAIR,
-              note="1,5 triệu tham số, cùng cỡ EDSR-baseline"),
+              pretrain="unknown (not stated by KAIR; the KAIR README lists DIV2K and Flickr2K)", source=_KAIR,
+              note="1.5 million parameters, the size of EDSR-baseline"),
     ModelSpec("edsr_baseline", 4, _edsr_baseline, "edsr_baseline_x4.pth", None, data_range=255.0, group="mid",
-              pretrain="DIV2K", source=_EDSR, note="EDSR-baseline, trọng số chính thức của tác giả; 1,5 triệu tham số"),
+              pretrain="DIV2K", source=_EDSR, note="EDSR-baseline, the authors' official weights; 1.5 million parameters"),
     ModelSpec("swinir_light", 4, _swinir_light(4), "swinir_light_x4.pth", "params", window=8, group="mid",
               local_only=False, pretrain="DIV2K", source=_SWIN, note="SwinIR-light; transformer"),
-    # --- trần trên, tối ưu PSNR ---
+    # --- upper bound, PSNR-oriented ---
     ModelSpec("rrdb_psnr", 4, _rrdb(4), "kair_RRDB_psnr_x4.pth", None, convert=_kair, group="upper",
-              pretrain="DF2K (ESRGAN bản PSNR)", source=_KAIR, note="RRDB 16,7 triệu tham số, bản tối ưu PSNR"),
-    # --- RRDB học bằng suy giảm ngoài thực tế, bản tối ưu độ trung thực:
-    #     cùng kiến trúc với rrdb_psnr, khác dữ liệu huấn luyện; không thuộc 16 mô hình học bằng bicubic của bài ---
+              pretrain="DF2K (PSNR version of ESRGAN)", source=_KAIR, note="RRDB with 16.7 million parameters, PSNR-oriented"),
+    # --- RRDB trained with real-world degradation, fidelity-oriented versions:
+    #     same architecture as rrdb_psnr, different training data; not among the 16 bicubic-trained models of the paper ---
     ModelSpec("bsrnet", 4, _rrdb(4), "BSRNet.pth", None, convert=_kair, group="upper",
-              pretrain="suy giảm tổng hợp của BSRGAN (mờ, nhiễu, JPEG)", source=_KAIR,
-              note="BSRNet: bản tối ưu PSNR của BSRGAN, cùng suy giảm huấn luyện"),
+              pretrain="BSRGAN synthetic degradation (blur, noise, JPEG)", source=_KAIR,
+              note="BSRNet: the PSNR-oriented version of BSRGAN, same training degradation"),
     ModelSpec("realesrnet", 4, _rrdb(4), "RealESRNet_x4plus.pth", "params_ema", group="upper",
-              pretrain="suy giảm bậc cao của Real-ESRGAN (mờ, nhiễu, JPEG)", source=_RESR,
-              note="Real-ESRNet: bản tối ưu L1 của Real-ESRGAN, cùng suy giảm huấn luyện"),
-    # --- cảm nhận ---
+              pretrain="Real-ESRGAN high-order degradation (blur, noise, JPEG)", source=_RESR,
+              note="Real-ESRNet: the L1-oriented version of Real-ESRGAN, same training degradation"),
+    # --- perceptual ---
     ModelSpec("esrgan", 4, _rrdb(4), "kair_ESRGAN_x4.pth", None, convert=_kair, group="perceptual",
-              objective="gan", pretrain="DF2K, suy giảm bicubic", source=_KAIR, note="ESRGAN bản GAN"),
+              objective="gan", pretrain="DF2K, bicubic degradation", source=_KAIR, note="GAN version of ESRGAN"),
     ModelSpec("bsrgan", 4, _rrdb(4), "BSRGAN.pth", None, convert=_kair, group="perceptual", objective="gan",
-              pretrain="suy giảm tổng hợp của BSRGAN", source=_KAIR),
+              pretrain="BSRGAN synthetic degradation", source=_KAIR),
     ModelSpec("realesrgan", 4, _rrdb(4), "RealESRGAN_x4plus.pth", "params_ema", group="perceptual",
-              objective="gan", pretrain="suy giảm bậc cao của Real-ESRGAN", source=_RESR),
+              objective="gan", pretrain="Real-ESRGAN high-order degradation", source=_RESR),
     ModelSpec("realesr_compact", 4, _srvgg, "realesr-general-x4v3.pth", "params", group="perceptual",
-              objective="gan", pretrain="suy giảm của Real-ESRGAN", source=_RESR, note="SRVGGNetCompact 1,2 triệu tham số"),
+              objective="gan", pretrain="Real-ESRGAN degradation", source=_RESR, note="SRVGGNetCompact, 1.2 million parameters"),
     # --- ×2 ---
     ModelSpec("swinir_light_x2", 2, _swinir_light(2), "swinir_light_x2.pth", "params", window=8, group="mid",
               local_only=False, pretrain="DIV2K", source=_SWIN),
     ModelSpec("realesrgan_x2", 2, _rrdb(2), "RealESRGAN_x2plus.pth", "params_ema", group="perceptual",
-              objective="gan", pretrain="suy giảm bậc cao của Real-ESRGAN", source=_RESR),
+              objective="gan", pretrain="Real-ESRGAN high-order degradation", source=_RESR),
 ]}
 
 
-# --- NTIRE 2026 Efficient SR (trọng số ở dạng đã gộp nhánh; https://github.com/Amazingren/NTIRE2026_ESR) ---
+# --- NTIRE 2026 Efficient SR (weights in merged form; https://github.com/Amazingren/NTIRE2026_ESR) ---
 _NT26 = "https://github.com/Amazingren/NTIRE2026_ESR"
 
 
@@ -202,35 +202,35 @@ def _nt26(module: str, cls: str, **kw):
 
 for _s in [
     ModelSpec("span26", 4, _span(28, True, img_range=255.0), "nt26_team00_SPAN.pth", None, group="light",
-              pretrain="DIV2K+LSDIR (baseline chính thức NTIRE 2026)", source=_NT26,
-              note="SPAN 28 kênh, baseline chính thức của NTIRE 2026 ESR. File trọng số trùng từng byte với "
-                   "span_ch28 (bản thắng NTIRE 2024), nên hai tên cho cùng kết quả; trong bảng của bài chỉ đếm một"),
+              pretrain="DIV2K+LSDIR (official NTIRE 2026 baseline)", source=_NT26,
+              note="SPAN with 28 channels, official baseline of NTIRE 2026 ESR. The weight file is byte-identical to "
+                   "span_ch28 (winner of NTIRE 2024), so both names give the same results; the paper's tables count it once"),
     ModelSpec("pds26", 4, _nt26("nt26_pds", "PDS"), "nt26_team01_PDS.pth", None, group="light",
-              pretrain="theo đội 01 NTIRE 2026", source=_NT26, note="hạng 2 NTIRE 2026; SPANF cắt kênh và chưng cất"),
+              pretrain="as used by NTIRE 2026 team 01", source=_NT26, note="2nd place in NTIRE 2026; SPANF with channel pruning and distillation"),
     ModelSpec("pkdsr26", 4, _nt26("nt26_pkdsr", "SPANFPrunedKD", num_in_ch=3, num_out_ch=3, upscale=4,
                                   tail_channels=24, feature_channels=32), "nt26_team16_PKDSR.pth", "params_ema",
-              group="light", pretrain="theo đội 16 NTIRE 2026", source=_NT26, note="hạng 3 NTIRE 2026; SPANF cắt hai giai đoạn"),
+              group="light", pretrain="as used by NTIRE 2026 team 16", source=_NT26, note="3rd place in NTIRE 2026; SPANF with two-stage pruning"),
     ModelSpec("dscf26", 4, _nt26("nt26_dscf", "DSCF_Fused", num_in_ch=3, num_out_ch=3, feature_channels=26, upscale=4),
-              "nt26_team15_DSCF_Fused.pth", None, group="light", pretrain="theo đội 15 NTIRE 2026", source=_NT26,
-              note="DSCF bản gộp"),
+              "nt26_team15_DSCF_Fused.pth", None, group="light", pretrain="as used by NTIRE 2026 team 15", source=_NT26,
+              note="merged DSCF"),
     ModelSpec("disp26", 4, _nt26("nt26_disp", "DISP"), "nt26_team18_DISP.pth", None, group="light",
-              pretrain="theo đội 18 NTIRE 2026", source=_NT26, note="hạng 4 NTIRE 2026; họ TSSR, khối tham số hóa lại"),
+              pretrain="as used by NTIRE 2026 team 18", source=_NT26, note="4th place in NTIRE 2026; TSSR family, reparameterised blocks"),
     ModelSpec("errn26", 4, _nt26("nt26_errn2", "ERRN2", in_channels=3, out_channels=3, feature_channels=32, upscale=4),
-              "nt26_team20_ERRN2.pth", None, group="light", pretrain="theo đội 20 NTIRE 2026", source=_NT26,
-              note="hạng 6 NTIRE 2026; ERRN, khác họ SPAN"),
+              "nt26_team20_ERRN2.pth", None, group="light", pretrain="as used by NTIRE 2026 team 20", source=_NT26,
+              note="6th place in NTIRE 2026; ERRN, not of the SPAN family"),
 ]:
     SPECS[_s.name] = _s
 
 
-# --- Khử nén rồi mới phóng ---
-# Mạng khử nén nhận và trả ảnh RGB trong [0, 1] cùng cỡ, nên không nằm trong SPECS (SPECS chỉ chứa mạng phóng ảnh).
+# --- Restoration before upscaling ---
+# Restoration networks take and return RGB images in [0, 1] of the same size, so they are not in SPECS (which holds upscaling networks only).
 @dataclass(frozen=True)
 class RestorerSpec:
     name: str
     build: Callable[[], nn.Module]
     weights: str
     ckpt_key: str | None = None
-    prefix: str = ""                    # tiền tố thêm vào tên tham số khi nạp (mạng được bọc trong một lớp ngoài)
+    prefix: str = ""                    # prefix added to parameter names at load time (the network is wrapped in an outer class)
     source: str = ""
     note: str = ""
 
@@ -242,10 +242,10 @@ def _fbcnn():
 
 RESTORERS: dict[str, RestorerSpec] = {
     "fbcnn": RestorerSpec("fbcnn", _fbcnn, "fbcnn_color.pth", prefix="net.", source="https://github.com/jiaxi-jiang/FBCNN",
-                          note="FBCNN bản màu, chế độ mù (tự đoán mức nén); trọng số chính thức của tác giả"),
+                          note="colour FBCNN, blind mode (predicts the JPEG level itself); the authors' official weights"),
 }
 
-# Tên chuỗi -> (mạng khử nén, bước phóng). Bước phóng là 'bicubic' hoặc một tên trong SPECS.
+# Chain name -> (restoration network, upscaling step). The upscaling step is 'bicubic' or a name in SPECS.
 CHAINS: dict[str, tuple[str, str]] = {
     "fbcnn_bicubic": ("fbcnn", "bicubic"),
     "fbcnn_span_ch48": ("fbcnn", "span_ch48"),
@@ -253,7 +253,7 @@ CHAINS: dict[str, tuple[str, str]] = {
 
 
 def weights_dir() -> Path:
-    """Thư mục trọng số: biến môi trường EARSR_WEIGHTS, mặc định ``./weights``."""
+    """Weights folder: environment variable EARSR_WEIGHTS, default ``./weights``."""
     return Path(os.environ.get("EARSR_WEIGHTS", "weights"))
 
 
@@ -271,7 +271,7 @@ def list_models(scale: int | None = None, available_only: bool = False) -> list[
 def load_state(spec: ModelSpec, wdir: Path | None = None) -> dict:
     path = (wdir or weights_dir()) / spec.weights
     if not path.is_file():
-        raise FileNotFoundError(f"thiếu trọng số của '{spec.name}': {path}. Xem scripts/get_weights.sh")
+        raise FileNotFoundError(f"weights of '{spec.name}' are missing: {path}. See scripts/get_weights.sh")
     sd = torch.load(path, map_location="cpu", weights_only=False)
     if spec.ckpt_key is not None:
         sd = sd[spec.ckpt_key]
@@ -281,16 +281,16 @@ def load_state(spec: ModelSpec, wdir: Path | None = None) -> dict:
 
 
 def build_model(name: str, pretrained: bool = True, wdir: Path | None = None, deploy: bool = True) -> SRModel:
-    """Tạo mô hình theo tên. ``pretrained``: nạp trọng số công bố (nạp chặt,
-    thiếu hay thừa khóa đều báo lỗi). ``deploy``: gộp nhánh tham số hóa lại."""
+    """Build a model by name. ``pretrained``: load the published weights (strict loading,
+    missing or extra keys raise an error). ``deploy``: merge the reparameterisation branches."""
     if name not in SPECS:
-        raise KeyError(f"không có mô hình '{name}'. Có: {sorted(SPECS)}")
+        raise KeyError(f"no model '{name}'. Available: {sorted(SPECS)}")
     spec = SPECS[name]
     net = spec.build()
     if pretrained:
         sd = load_state(spec, wdir)
         if isinstance(net, SPAN) and is_deploy_state_dict(sd) != net.conv_1.deploy:
-            raise RuntimeError(f"{name}: dạng trọng số (deploy hay huấn luyện) không khớp cấu hình")
+            raise RuntimeError(f"{name}: the weight form (deploy or training) does not match the configuration")
         net.load_state_dict(sd, strict=True)
     net.eval()
     if deploy and hasattr(net, "switch_to_deploy"):
@@ -299,8 +299,8 @@ def build_model(name: str, pretrained: bool = True, wdir: Path | None = None, de
 
 
 class Bicubic(nn.Module):
-    """Mốc dưới: nội suy bicubic của torch (chỉ để đo độ trễ; bảng chất lượng dùng
-    ``imresize`` kiểu MATLAB)."""
+    """Lower baseline: torch bicubic interpolation (for latency only; quality tables use
+    the MATLAB-style ``imresize``)."""
 
     def __init__(self, scale: int):
         super().__init__()
@@ -311,13 +311,13 @@ class Bicubic(nn.Module):
 
 
 def build_restorer(name: str, wdir: Path | None = None) -> nn.Module:
-    """Mạng khử nén theo tên, đã nạp chặt trọng số công bố: RGB [0, 1] -> RGB [0, 1] cùng cỡ."""
+    """A restoration network by name, with the published weights loaded strictly: RGB [0, 1] -> RGB [0, 1], same size."""
     if name not in RESTORERS:
-        raise KeyError(f"không có mạng khử nén '{name}'. Có: {sorted(RESTORERS)}")
+        raise KeyError(f"no restoration network '{name}'. Available: {sorted(RESTORERS)}")
     spec = RESTORERS[name]
     path = (wdir or weights_dir()) / spec.weights
     if not path.is_file():
-        raise FileNotFoundError(f"thiếu trọng số của '{name}': {path}. Xem scripts/get_weights.sh")
+        raise FileNotFoundError(f"weights of '{name}' are missing: {path}. See scripts/get_weights.sh")
     sd = torch.load(path, map_location="cpu", weights_only=False)
     if spec.ckpt_key is not None:
         sd = sd[spec.ckpt_key]
@@ -327,8 +327,8 @@ def build_restorer(name: str, wdir: Path | None = None) -> nn.Module:
 
 
 class Chain(nn.Module):
-    """Khử nén rồi phóng trong một lần gọi, không lượng tử hóa ở giữa. Chỉ dùng để đo độ trễ và đếm tham số;
-    các phép chấm chất lượng đi qua ``earsr.eval.infer.make_predictor`` (ảnh trung gian là ảnh 8 bit)."""
+    """Restoration then upscaling in one call, without quantisation in between. Used only to measure latency and count parameters;
+    quality scoring goes through ``earsr.eval.infer.make_predictor`` (the intermediate image is 8-bit)."""
 
     def __init__(self, pre: nn.Module, post: nn.Module):
         super().__init__()
@@ -340,7 +340,7 @@ class Chain(nn.Module):
 
 def build_chain(name: str, wdir: Path | None = None) -> Chain:
     if name not in CHAINS:
-        raise KeyError(f"không có chuỗi '{name}'. Có: {sorted(CHAINS)}")
+        raise KeyError(f"no chain '{name}'. Available: {sorted(CHAINS)}")
     pre, post = CHAINS[name]
     up = Bicubic(4) if post == "bicubic" else build_model(post, wdir=wdir)
     return Chain(build_restorer(pre, wdir), up).eval()

@@ -1,8 +1,8 @@
-"""Các loss ngoài L1: cảm nhận (VGG19), GAN, LDL. Dùng cho các mốc "cùng thân,
-khác cách huấn luyện" (mục 1.8) và cho N3.
+"""Losses beyond L1: perceptual (VGG19), GAN, LDL. For the "same backbone, different
+training" baselines and for N3.
 
-CHƯA HUẤN LUYỆN THẬT với các loss này. Trọng số loss là giá trị của Real-ESRGAN
-và LDL, chưa dò cho ảnh tai.
+NOT TRAINED FOR REAL with these losses. The loss weights are those of Real-ESRGAN
+and LDL, not tuned for ear images.
 """
 from __future__ import annotations
 
@@ -11,16 +11,16 @@ import torch.nn as nn
 import torch.nn.functional as F
 from torch.nn.utils import spectral_norm
 
-# tên tầng của VGG19 (torchvision.features) -> chỉ số; lấy đặc trưng TRƯỚC kích hoạt như ESRGAN
+# VGG19 layer names (torchvision.features) -> index; features are taken BEFORE activation, as in ESRGAN
 VGG19_LAYERS = {"conv1_2": 2, "conv2_2": 7, "conv3_4": 16, "conv4_4": 25, "conv5_4": 34}
 REALESRGAN_WEIGHTS = {"conv1_2": 0.1, "conv2_2": 0.1, "conv3_4": 1.0, "conv4_4": 1.0, "conv5_4": 1.0}
 
 
 class PerceptualLoss(nn.Module):
-    """L1 giữa đặc trưng VGG19 của ảnh SR và ảnh đáp án (ảnh trong [0, 1]).
+    """L1 between the VGG19 features of the SR image and the ground truth (images in [0, 1]).
 
-    ``pretrained=True`` tải trọng số ImageNet của torchvision (cần mạng ở lần đầu).
-    ``pretrained=False`` chỉ dùng cho kiểm thử.
+    ``pretrained=True`` downloads the torchvision ImageNet weights (needs a network the first time).
+    ``pretrained=False`` is for tests only.
     """
 
     def __init__(self, layer_weights: dict | None = None, pretrained: bool = True):
@@ -31,7 +31,7 @@ class PerceptualLoss(nn.Module):
         last = max(VGG19_LAYERS[k] for k in self.layer_weights)
         w = torchvision.models.VGG19_Weights.IMAGENET1K_V1 if pretrained else None
         vgg = torchvision.models.vgg19(weights=w).features[: last + 1]
-        for m in vgg:  # ReLU inplace sẽ ghi đè đặc trưng vừa lấy
+        for m in vgg:  # an inplace ReLU would overwrite the features just taken
             if isinstance(m, nn.ReLU):
                 m.inplace = False
         self.vgg = vgg.eval()
@@ -42,7 +42,7 @@ class PerceptualLoss(nn.Module):
         self._idx = {v: k for k, v in VGG19_LAYERS.items() if k in self.layer_weights}
         self.eval()
 
-    def train(self, mode: bool = True):  # luôn ở chế độ eval
+    def train(self, mode: bool = True):  # always in eval mode
         return super().train(False)
 
     def features(self, x: torch.Tensor) -> dict:
@@ -60,8 +60,8 @@ class PerceptualLoss(nn.Module):
 
 
 class UNetDiscriminatorSN(nn.Module):
-    """Bộ phân biệt U-Net có chuẩn hóa phổ, như Real-ESRGAN. Nhận ảnh cỡ bất kỳ
-    chia hết cho 8; trả bản đồ logit cùng cỡ ảnh vào."""
+    """U-Net discriminator with spectral normalisation, as in Real-ESRGAN. Takes images of any size
+    divisible by 8; returns a logit map of the input size."""
 
     def __init__(self, num_in_ch: int = 3, num_feat: int = 64):
         super().__init__()
@@ -91,7 +91,7 @@ class UNetDiscriminatorSN(nn.Module):
 
 
 def gan_loss(logits: torch.Tensor, real: bool) -> torch.Tensor:
-    """GAN thường (BCE với logit)."""
+    """Vanilla GAN (BCE with logits)."""
     t = torch.ones_like(logits) if real else torch.zeros_like(logits)
     return F.binary_cross_entropy_with_logits(logits, t)
 
@@ -105,11 +105,11 @@ def _local_var(residual: torch.Tensor, ksize: int) -> torch.Tensor:
 
 @torch.no_grad()
 def ldl_artifact_map(hr: torch.Tensor, sr: torch.Tensor, sr_ema: torch.Tensor, ksize: int = 7) -> torch.Tensor:
-    """Bản đồ artifact của LDL (Liang và cộng sự, CVPR 2022).
+    """The artefact map of LDL (Liang et al., CVPR 2022).
 
-    Trọng số = (phương sai toàn patch của phần dư)^(1/5) × phương sai cục bộ
-    ``ksize``×``ksize`` của phần dư; đặt về 0 ở nơi mô hình hiện tại sai ít hơn
-    mô hình EMA (nơi đó coi là chi tiết đúng, không phạt).
+    Weight = (patch-wide variance of the residual)^(1/5) × local ``ksize``×``ksize``
+    variance of the residual; set to 0 where the current model errs less than
+    the EMA model (there it is treated as correct detail and not penalised).
     """
     res_ema = (hr - sr_ema).abs().sum(1, keepdim=True)
     res_sr = (hr - sr).abs().sum(1, keepdim=True)

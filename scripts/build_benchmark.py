@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""P1 và P2: dựng benchmark AMI và ảnh LR test.
+"""P1 and P2: build the AMI benchmark and the test LR images.
 
   python scripts/build_benchmark.py --ami-raw /path/AMI --out data/bench/ami
 
-Tạo ảnh đáp án ở các cỡ 96, 144, 192, 244 px (cạnh ngắn), kiểm file fold có sẵn
-(splits/ami_5fold.json) khớp với bộ ảnh, rồi sinh ảnh LR test cho ×4 và ×2.
+Creates ground-truth images with short sides 96, 144, 192 and 244 px, checks that the existing fold file
+(splits/ami_5fold.json) matches the images, then generates the test LR images for ×4 and ×2.
 """
 from __future__ import annotations
 
@@ -28,22 +28,22 @@ def main() -> None:
     ap.add_argument("--scales", type=int, nargs="+", default=[4, 2])
     a = ap.parse_args()
     items = scan_ami(a.ami_raw)
-    print("kiểm bộ ảnh:", check_ami(items))
+    print("dataset check:", check_ami(items))
     man = build_ami_benchmark(a.ami_raw, a.out, TIERS)
-    print("đã ghi", man)
+    print("written", man)
     subjects = sorted({i.subject for i in items})
     fp = Path(a.folds)
     if fp.exists():
         d = load_folds(fp)
         fold_subj = sorted({s for f in d["folds"].values() for part in f.values() for s in part})
         if fold_subj != subjects:
-            raise SystemExit("file fold không khớp danh sách người của bộ ảnh; không tự chia lại. "
-                             "Kiểm lại dữ liệu hoặc xóa file fold nếu thật sự muốn chia mới.")
-        print(f"file fold khớp bộ ảnh (sha1 {d['sha1'][:12]})")
+            raise SystemExit("the fold file does not match the subject list of the dataset; folds are not regenerated automatically. "
+                             "Check the data, or delete the fold file if you really want new folds.")
+        print(f"fold file matches the dataset (sha1 {d['sha1'][:12]})")
     else:
         d = make_folds(subjects)
         save_folds(d, fp)
-        print(f"đã tạo file fold mới: {fp} (sha1 {d['sha1'][:12]}). Hãy commit file này.")
+        print(f"new fold file created: {fp} (sha1 {d['sha1'][:12]}). Commit this file.")
     for t in MAIN_TIERS:
         for s in a.scales:
             for k in a.kinds:

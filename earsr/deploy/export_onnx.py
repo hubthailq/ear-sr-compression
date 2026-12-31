@@ -1,7 +1,7 @@
-"""Xuất mô hình sang ONNX với kích thước vào cố định, để đo trên thiết bị.
+"""Export a model to ONNX with a fixed input size, for measurement on a device.
 
-Mặc định opset 13: TensorRT 8.2 của JetPack 4.6 (Jetson Nano bản 2019) không
-đọc được opset cao hơn. Mô hình được xuất ở dạng deploy (đã gộp nhánh).
+Default opset 13: TensorRT 8.2 of JetPack 4.6 (the 2019 Jetson Nano) does not
+read higher opsets. The model is exported in deploy form (branches merged).
 """
 from __future__ import annotations
 
@@ -12,22 +12,22 @@ import torch
 
 def export_onnx(model: torch.nn.Module, path: str | Path, input_hw: tuple[int, int], opset: int = 13,
                 check: bool = True) -> dict:
-    """Xuất và (nếu có onnxruntime) so đầu ra với PyTorch. Trả về thông tin kiểm tra."""
+    """Export and (if onnxruntime is available) compare the output with PyTorch. Returns the check results."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     model = model.cpu().eval()
     for m in model.modules():
         if hasattr(m, "switch_to_deploy"):
             m.switch_to_deploy()
-    # Ảnh thử trơn (nhiễu tần thấp), giống ảnh thật hơn nhiễu trắng. Với nhiễu
-    # trắng, mạng đã huấn luyện cho đầu ra rất lớn và phép so sai số tuyệt đối mất nghĩa.
+    # A smooth test image (low-frequency noise), closer to a real image than white noise. With white
+    # noise, trained networks give very large outputs and comparing absolute errors loses meaning.
     g = torch.Generator().manual_seed(0)
     low = torch.rand(1, 3, max(2, input_hw[0] // 8), max(2, input_hw[1] // 8), generator=g)
     x = torch.nn.functional.interpolate(low, size=tuple(input_hw), mode="bicubic", align_corners=False).clamp(0, 1)
     kw = dict(input_names=["lr"], output_names=["sr"], opset_version=opset, do_constant_folding=True)
     try:
         torch.onnx.export(model, x, str(path), dynamo=False, **kw)
-    except TypeError:  # torch cũ không có tham số dynamo
+    except TypeError:  # older torch has no dynamo argument
         torch.onnx.export(model, x, str(path), **kw)
     info = {"path": str(path), "opset": opset, "input_h": input_hw[0], "input_w": input_hw[1], "checked": False}
     if check:

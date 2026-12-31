@@ -1,4 +1,4 @@
-"""Mạng nhận dạng: một mạng học trên ảnh tai và một mạng đặc trưng tổng quát làm đối chứng."""
+"""Recognition networks: one trained on ear images and a general-purpose feature network as a control."""
 from __future__ import annotations
 
 from pathlib import Path
@@ -8,8 +8,8 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 
-# Mô hình nền DINOv2 (ViT, patch 14) qua timm. Ảnh vào 160x112 được nội suy lên 168x112 (bội của 14) bên trong mạng,
-# nên phần chuẩn bị ảnh và đánh giá giữ nguyên như ResNet.
+# DINOv2 backbone (ViT, patch 14) through timm. The 160x112 input is interpolated to 168x112 (a multiple of 14) inside the network,
+# so image preparation and evaluation stay as for ResNet.
 DINOV2 = {"dinov2_vits14": "vit_small_patch14_dinov2.lvd142m", "dinov2_vitb14": "vit_base_patch14_dinov2.lvd142m"}
 VIT_HW = (168, 112)
 
@@ -24,7 +24,7 @@ class _ViTBackbone(nn.Module):
     def forward(self, x: torch.Tensor) -> torch.Tensor:
         if tuple(x.shape[-2:]) != VIT_HW:
             x = F.interpolate(x, size=VIT_HW, mode="bilinear", align_corners=False)
-        return self.vit(x)   # đặc trưng token lớp (CLS)
+        return self.vit(x)   # class-token (CLS) features
 
 
 def _backbone(arch: str, init: str) -> tuple[nn.Module, int]:
@@ -34,7 +34,7 @@ def _backbone(arch: str, init: str) -> tuple[nn.Module, int]:
         net = _ViTBackbone(DINOV2[arch], pretrained=init != "none")
         return net, net.vit.num_features
     if arch not in ("resnet18", "resnet34", "resnet50"):
-        raise ValueError(f"kiến trúc không hỗ trợ: {arch}")
+        raise ValueError(f"unsupported architecture: {arch}")
     net = getattr(torchvision.models, arch)(weights="IMAGENET1K_V1" if init == "imagenet" else None)
     dim = net.fc.in_features
     net.fc = nn.Identity()
@@ -42,7 +42,7 @@ def _backbone(arch: str, init: str) -> tuple[nn.Module, int]:
 
 
 class EarEmbedder(nn.Module):
-    """ResNet hoặc DINOv2 -> đặc trưng ``emb`` chiều đã chuẩn hóa; đầu phân loại cosine có biên (CosFace) chỉ dùng lúc học."""
+    """ResNet or DINOv2 -> normalised ``emb``-dimensional features; the cosine margin classifier head (CosFace) is used in training only."""
 
     def __init__(self, n_classes: int, arch: str = "resnet18", emb: int = 256, init: str = "none",
                  scale: float = 30.0, margin: float = 0.2):
@@ -64,7 +64,7 @@ class EarEmbedder(nn.Module):
 
 
 class ImageNetFeatures(nn.Module):
-    """Đặc trưng ImageNet đóng băng, chưa từng thấy ảnh tai. Dùng để kiểm kết luận không phụ thuộc mạng nhận dạng."""
+    """Frozen ImageNet features that have never seen ear images. Used to check that conclusions do not depend on the recogniser."""
 
     def __init__(self, arch: str = "resnet50", init: str = "imagenet"):
         super().__init__()
@@ -81,7 +81,7 @@ def save_embedder(model: EarEmbedder, path: str | Path, extra: dict | None = Non
 
 
 def load_recognizer(spec: str, device: str = "cpu", init: str = "imagenet") -> tuple[nn.Module, dict]:
-    """``spec``: đường dẫn checkpoint của train_recognizer.py, hoặc ``imagenet-<arch>`` cho mạng đối chứng."""
+    """``spec``: path to a train_recognizer.py checkpoint, or ``imagenet-<arch>`` for the control network."""
     if spec.startswith("imagenet-"):
         m = ImageNetFeatures(spec.split("-", 1)[1], init=init)
         return m.eval().to(device), {"cfg": m.cfg, "extra": {}}

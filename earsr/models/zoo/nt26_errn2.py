@@ -1,4 +1,4 @@
-# Chép từ https://github.com/Amazingren/NTIRE2026_ESR (models/team20_ERRN2.py), giấy phép MIT. Không sửa kiến trúc.
+# Copied from https://github.com/Amazingren/NTIRE2026_ESR (models/team20_ERRN2.py), MIT licence. Architecture unchanged.
 from collections import OrderedDict
 import torch.nn as nn
 import torch.nn.functional as F

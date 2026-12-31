@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""Tiền huấn luyện một biến thể thân trên ảnh tự nhiên (DIV2K hoặc tương đương).
+"""Pre-train a backbone variant on natural images (DIV2K or similar).
 
   python scripts/pretrain.py --variant reflect --budget 20 --full-iters 500000 \
       --train-dir /path/DIV2K_train_HR --val-dir /path/DIV2K_valid_HR
 
-``--budget N``: dùng N% của ``--full-iters`` (ngân sách rút gọn). Checkpoint
-được lưu thêm ở 50% và 100% ngân sách, để kiểm điều kiện "thứ hạng các biến
-thể giống nhau ở hai mốc". Sau khi chạy, script in kết quả kiểm "đường học đã
-phẳng" (10% số bước cuối thêm dưới 0,02 dB).
+``--budget N``: use N% of ``--full-iters`` (shortened budget). Checkpoints are also
+saved at 50% and 100% of the budget, to check the condition "the variants rank the same
+at both points". After the run the script prints the check "the learning curve is
+flat" (the last 10% of the steps add less than 0.02 dB).
 
-Ảnh LR của patch được tạo bằng cách thu nhỏ một vùng cắt rộng hơn patch rồi bỏ
-rìa, nên không sai ở mép patch và không cần lưu sẵn ảnh LR của cả bộ.
+The LR patch is made by downscaling a crop larger than the patch and removing the
+margin, so it is correct at the patch borders and no stored LR copy of the set is needed.
 """
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ from earsr.train.trainer import TrainConfig, curve_is_flat, train  # noqa: E402
 
 
 class GenericPatchDataset(Dataset):
-    """Patch ngẫu nhiên từ ảnh HR lớn. LR = bicubic của vùng cắt có rìa ``pad`` px LR."""
+    """Random patch from a large HR image. LR = bicubic of a crop with a margin of ``pad`` LR px."""
 
     def __init__(self, paths, scale=4, patch_lr=48, pad=4, seed=0, cache=256):
         self.paths, self.scale, self.p, self.pad, self.seed = list(paths), scale, patch_lr, pad, seed
@@ -61,7 +61,7 @@ class GenericPatchDataset(Dataset):
             if img.shape[0] >= big and img.shape[1] >= big:
                 break
         else:
-            raise RuntimeError("không tìm được ảnh đủ lớn cho patch")
+            raise RuntimeError("no image large enough for the patch was found")
         y = int(rng.integers(img.shape[0] - big + 1))
         x = int(rng.integers(img.shape[1] - big + 1))
         crop = img[y:y + big, x:x + big]
@@ -99,11 +99,11 @@ def make_validator(val_paths, scale, device, max_images=20, max_side=480):
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--backbone", default="span",
-                    help="span (cấu hình bằng --variant) hoặc một mô hình trong kho (rlfn, efdn, ...) học lại từ đầu "
-                         "cho nhánh so sánh có kiểm soát: cùng dữ liệu, cùng số bước với mô hình đề xuất")
+                    help="span (configured with --variant) or a registry model (rlfn, efdn, ...) trained from scratch "
+                         "for the controlled comparison: same data and number of steps as the proposed model")
     ap.add_argument("--variant", default="zero")
     ap.add_argument("--scale", type=int, default=4)
-    ap.add_argument("--budget", type=int, default=20, help="phần trăm của --full-iters; 100 là tiền huấn luyện đủ")
+    ap.add_argument("--budget", type=int, default=20, help="percentage of --full-iters; 100 is full pre-training")
     ap.add_argument("--full-iters", type=int, default=500000)
     ap.add_argument("--train-dir", required=True)
     ap.add_argument("--val-dir", required=True)
@@ -119,9 +119,9 @@ def main() -> None:
     iters = max(1, a.full_iters * a.budget // 100)
     tag = "pf" if a.budget >= 100 else f"ps{a.budget}"
     if a.backbone != "span" and a.variant != "zero":
-        raise SystemExit("--variant chỉ áp cho --backbone span")
+        raise SystemExit("--variant applies to --backbone span only")
     rid = RunId("PRE", a.backbone, a.variant, tag, "na", a.scale, "all", "bic", 0)
-    model = build_trainable(a.backbone, a.variant, "none", a.scale)   # khởi tạo ngẫu nhiên, không nạp trọng số công bố
+    model = build_trainable(a.backbone, a.variant, "none", a.scale)   # random initialisation, published weights not loaded
     train_set = GenericPatchDataset(list_images(a.train_dir), a.scale, a.patch_lr, seed=a.seed)
     validate = make_validator(list_images(a.val_dir), a.scale, a.device)
     cfg = TrainConfig(run_id=str(rid), out_dir=a.out, iters=iters, batch_size=a.batch_size, lr=a.lr,
@@ -131,7 +131,7 @@ def main() -> None:
                              "objective": "l1", "train_dir": a.train_dir, "budget_pct": a.budget,
                              "full_iters": a.full_iters})
     print(train(model, train_set, validate, cfg))
-    print("đường học:", curve_is_flat(Path(a.out) / str(rid) / "log.csv"))
+    print("learning curve:", curve_is_flat(Path(a.out) / str(rid) / "log.csv"))
 
 
 if __name__ == "__main__":

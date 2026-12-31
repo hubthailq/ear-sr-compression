@@ -1,10 +1,10 @@
-"""Đo vùng nhìn (receptive field) của một mạng SR bằng gradient.
+"""Measure the receptive field of an SR network from gradients.
 
-Lấy gradient của ô đầu ra ở giữa theo ảnh vào. ``radius`` là khoảng cách
-Chebyshev xa nhất (tính theo điểm ảnh LR) mà gradient còn khác 0: vùng nhìn lý
-thuyết. ``r95`` là bán kính nhỏ nhất chứa 95% năng lượng gradient: vùng nhìn
-hiệu dụng. Nếu ``radius`` chạm mép ảnh thử thì mạng có phép toán toàn cục (hoặc
-vùng nhìn lớn hơn ảnh thử) và ``saturated`` là True.
+The gradient of the central output element is taken with respect to the input. ``radius`` is the largest
+Chebyshev distance (in LR pixels) at which the gradient is still non-zero: the theoretical receptive
+field. ``r95`` is the smallest radius containing 95% of the gradient energy: the effective
+receptive field. If ``radius`` reaches the border of the test image, the network has a global operation (or
+a receptive field larger than the test image) and ``saturated`` is True.
 """
 from __future__ import annotations
 
@@ -14,12 +14,12 @@ import torch
 
 def measure_receptive_field(model: torch.nn.Module, scale: int, size: int = 97, n_inputs: int = 3,
                             seed: int = 0, tol: float = 0.0) -> dict:
-    """Tính trên một bản sao float64 của mô hình và đếm mọi gradient khác 0
-    (``tol=0``), để kết quả không phụ thuộc độ lớn của trọng số."""
+    """Computed on a float64 copy of the model, counting every non-zero gradient
+    (``tol=0``), so that the result does not depend on the magnitude of the weights."""
     import copy
 
     if size % 2 == 0:
-        raise ValueError("size phải lẻ để có điểm giữa")
+        raise ValueError("size must be odd so that there is a central point")
     model = copy.deepcopy(model).double().eval()
     g = torch.Generator().manual_seed(seed)
     c = size // 2
@@ -29,7 +29,7 @@ def measure_receptive_field(model: torch.nn.Module, scale: int, size: int = 97, 
         try:
             y = model(x)
             y[..., c * scale:(c + 1) * scale, c * scale:(c + 1) * scale].sum().backward()
-        except RuntimeError as e:  # ví dụ mạng có phép toán inplace không lấy được gradient
+        except RuntimeError as e:  # e.g. the network has an in-place operation that blocks the gradient
             return {"radius": None, "r95": None, "saturated": None, "test_size": size,
                     "error": str(e).split("\n")[0][:160]}
         acc += x.grad.detach().abs().sum(1)[0].double()

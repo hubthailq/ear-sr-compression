@@ -1,17 +1,17 @@
-"""Số đo có ảnh tham chiếu: PSNR, SSIM (kênh Y và RGB), LPIPS, DISTS.
+"""Full-reference metrics: PSNR, SSIM (Y and RGB), LPIPS, DISTS.
 
-Quy ước:
-- Ngoài PSNR, SSIM, LPIPS, DISTS còn có (mọi mô hình, mọi ảnh, không cần tải gì):
-  MS-SSIM (số tầng giảm theo cỡ ảnh), GMSD, PSNR của gradient, và LR-PSNR (độ
-  nhất quán với ảnh vào). Qua pyiqa (tùy chọn): ST-LPIPS, TOPIQ-FR, FSIM, VIF, PieAPP.
-- PSNR-Y, SSIM-Y: kênh Y kiểu MATLAB ``rgb2ycbcr`` (BT.601, dải 16..235),
-  bỏ viền bằng hệ số phóng. Đây là quy ước của NTIRE Image SR.
-- PSNR-RGB: trên ảnh uint8 RGB, bỏ viền bằng hệ số phóng. Đây là quy ước của
-  NTIRE Efficient SR (ngưỡng 26,90 dB tính theo cách này).
-- Mọi số đo được tính trên ảnh uint8 đã làm tròn, như khi lưu ảnh ra đĩa.
+Conventions:
+- Besides PSNR, SSIM, LPIPS and DISTS there are (for every model and image, no downloads needed):
+  MS-SSIM (number of scales reduced with image size), GMSD, gradient PSNR, and LR-PSNR (consistency
+  with the input). Through pyiqa (optional): ST-LPIPS, TOPIQ-FR, FSIM, VIF, PieAPP.
+- PSNR-Y, SSIM-Y: MATLAB-style ``rgb2ycbcr`` Y channel (BT.601, range 16..235),
+  with a border of the scale factor removed. This is the NTIRE Image SR convention.
+- PSNR-RGB: on the uint8 RGB image, border of the scale factor removed. This is the
+  NTIRE Efficient SR convention (the 26.90 dB threshold is computed this way).
+- All metrics are computed on rounded uint8 images, as when the image is saved.
 
-LPIPS và DISTS cần trọng số ImageNet (AlexNet, VGG16). Nếu máy không tải được
-trọng số, hàm trả về NaN kèm lý do, không dừng chương trình.
+LPIPS and DISTS need ImageNet weights (AlexNet, VGG16). If they cannot be downloaded,
+the functions return NaN with a reason and do not stop the program.
 """
 from __future__ import annotations
 
@@ -21,13 +21,13 @@ import numpy as np
 __all__ = ["rgb_to_y", "psnr", "ssim", "ms_ssim", "gmsd", "grad_psnr", "lr_psnr", "crop_border", "crop_center",
            "PerceptualMetrics", "fr_metrics", "PYIQA_FR", "LR_PSNR_CAP"]
 
-# số đo có tham chiếu lấy từ pyiqa (tên theo pyiqa; CHƯA CHẠY THẬT ở máy dựng project)
+# full-reference metrics taken from pyiqa (pyiqa names; NOT RUN on the development machine)
 PYIQA_FR = ("dists", "stlpips", "topiq_fr", "fsim", "vif", "pieapp")
-LR_PSNR_CAP = 100.0   # dB; xem lr_psnr
+LR_PSNR_CAP = 100.0   # dB; see lr_psnr
 
 
 def rgb_to_y(img: np.ndarray) -> np.ndarray:
-    """uint8 RGB -> kênh Y float64 trong dải 16..235 (không làm tròn), như MATLAB."""
+    """uint8 RGB -> float64 Y channel in 16..235 (not rounded), as in MATLAB."""
     x = img.astype(np.float64) / 255.0
     return 16.0 + 65.481 * x[..., 0] + 128.553 * x[..., 1] + 24.966 * x[..., 2]
 
@@ -37,13 +37,13 @@ def crop_border(img: np.ndarray, b: int) -> np.ndarray:
 
 
 def crop_center(img: np.ndarray, margin: int) -> np.ndarray:
-    """Vùng giữa ảnh: bỏ ``margin`` điểm ảnh ở mỗi cạnh."""
+    """Central region: remove ``margin`` pixels on every side."""
     return crop_border(img, margin)
 
 
 def psnr(a: np.ndarray, b: np.ndarray, peak: float = 255.0) -> float:
     if a.shape != b.shape:
-        raise ValueError(f"khác kích thước: {a.shape} và {b.shape}")
+        raise ValueError(f"different sizes: {a.shape} and {b.shape}")
     mse = float(np.mean((a.astype(np.float64) - b.astype(np.float64)) ** 2))
     if mse <= 1e-12:
         return float("inf")
@@ -65,13 +65,13 @@ def _ssim_single(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def ssim(a: np.ndarray, b: np.ndarray) -> float:
-    """SSIM của Wang và cộng sự (cửa sổ Gauss 11×11, σ = 1,5), dải 0..255.
+    """SSIM of Wang et al. (11×11 Gaussian window, σ = 1.5), range 0..255.
 
-    Ảnh 2 chiều: tính trực tiếp. Ảnh 3 kênh: trung bình theo kênh.
-    Trả về NaN nếu ảnh nhỏ hơn 11 px ở một chiều.
+    2-D image: computed directly. 3-channel image: mean over channels.
+    Returns NaN if a side is smaller than 11 px.
     """
     if a.shape != b.shape:
-        raise ValueError(f"khác kích thước: {a.shape} và {b.shape}")
+        raise ValueError(f"different sizes: {a.shape} and {b.shape}")
     if min(a.shape[:2]) < 11:
         return float("nan")
     a = a.astype(np.float64)
@@ -82,14 +82,14 @@ def ssim(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def _down2(x: np.ndarray) -> np.ndarray:
-    """Giảm 2 lần bằng trung bình 2×2 (bỏ hàng, cột lẻ cuối)."""
+    """Downscale by 2 with 2×2 averaging (the last odd row or column is dropped)."""
     h, w = x.shape[0] // 2 * 2, x.shape[1] // 2 * 2
     x = x[:h, :w]
     return 0.25 * (x[0::2, 0::2] + x[1::2, 0::2] + x[0::2, 1::2] + x[1::2, 1::2])
 
 
 def _ssim_cs(a: np.ndarray, b: np.ndarray) -> tuple[float, float]:
-    """(SSIM, thành phần tương phản và cấu trúc) trung bình, cùng cửa sổ như ``ssim``."""
+    """(SSIM, contrast-structure term), averaged, with the same window as ``ssim``."""
     c1, c2 = (0.01 * 255) ** 2, (0.03 * 255) ** 2
     k = cv2.getGaussianKernel(11, 1.5)
     win = np.outer(k, k.T)
@@ -105,16 +105,16 @@ _MS_WEIGHTS = (0.0448, 0.2856, 0.3001, 0.2363, 0.1333)   # Wang, Simoncelli, Bov
 
 
 def ms_ssim(a: np.ndarray, b: np.ndarray, max_scales: int = 5) -> tuple[float, int]:
-    """MS-SSIM trên ảnh 2 chiều, dải 0..255. Trả về (giá trị, số tầng đã dùng).
+    """MS-SSIM on a 2-D image, range 0..255. Returns (value, number of scales used).
 
-    Bản chuẩn dùng 5 tầng và cần ảnh từ 176 px mỗi chiều. Ảnh tai của bài nhỏ
-    hơn, nên số tầng được giảm cho vừa ảnh (mỗi tầng cần ít nhất 11 px sau khi
-    giảm), và các trọng số chuẩn của những tầng được dùng được chuẩn hóa lại cho
-    tổng bằng 1. Vì vậy giá trị KHÔNG so được với MS-SSIM 5 tầng trong tài liệu;
-    chỉ so giữa các mô hình trên cùng cỡ ảnh. Bài phải ghi số tầng.
+    The standard version uses 5 scales and needs at least 176 px per side. The ear images here are smaller,
+    so the number of scales is reduced to fit the image (each scale needs at least 11 px after
+    downscaling), and the standard weights of the scales used are renormalised to
+    sum to 1. The value is therefore NOT comparable with 5-scale MS-SSIM in the literature;
+    compare only between models at the same image size. Report the number of scales.
     """
     if a.shape != b.shape or a.ndim != 2:
-        raise ValueError("ms_ssim cần hai ảnh 2 chiều cùng kích thước")
+        raise ValueError("ms_ssim needs two 2-D images of the same size")
     n = 0
     while n < max_scales and min(a.shape) // (2 ** n) >= 11:
         n += 1
@@ -139,11 +139,11 @@ def _prewitt_mag(x: np.ndarray) -> np.ndarray:
 
 
 def gmsd(a: np.ndarray, b: np.ndarray, c: float = 170.0) -> float:
-    """Gradient Magnitude Similarity Deviation (Xue và cộng sự, 2014), ảnh 2 chiều dải 0..255.
-    Càng THẤP càng tốt; 0 khi hai ảnh trùng nhau. Theo bài gốc: giảm 2 lần bằng
-    trung bình 2×2, gradient Prewitt, hằng số c = 170."""
+    """Gradient Magnitude Similarity Deviation (Xue et al., 2014), 2-D image in 0..255.
+    LOWER is better; 0 for identical images. As in the original paper: downscale by 2 with
+    2×2 averaging, Prewitt gradients, constant c = 170."""
     if a.shape != b.shape or a.ndim != 2:
-        raise ValueError("gmsd cần hai ảnh 2 chiều cùng kích thước")
+        raise ValueError("gmsd needs two 2-D images of the same size")
     a, b = _down2(a.astype(np.float64)), _down2(b.astype(np.float64))
     if min(a.shape) < 3:
         return float("nan")
@@ -153,8 +153,8 @@ def gmsd(a: np.ndarray, b: np.ndarray, c: float = 170.0) -> float:
 
 
 def grad_psnr(a: np.ndarray, b: np.ndarray) -> float:
-    """PSNR giữa hai bản đồ độ lớn gradient (Sobel 3×3) của kênh Y: đo riêng độ đúng
-    của cạnh và gờ, ít bị vùng phẳng chi phối như PSNR thường."""
+    """PSNR between the gradient magnitude maps (Sobel 3×3) of the Y channel: measures the accuracy
+    of edges and ridges alone, less dominated by flat regions than ordinary PSNR."""
     def mag(x):
         x = x.astype(np.float64)
         return np.hypot(cv2.Sobel(x, cv2.CV_64F, 1, 0, ksize=3), cv2.Sobel(x, cv2.CV_64F, 0, 1, ksize=3)) / 4.0
@@ -162,13 +162,13 @@ def grad_psnr(a: np.ndarray, b: np.ndarray) -> float:
 
 
 def lr_psnr(sr: np.ndarray, hr: np.ndarray, scale: int) -> float:
-    """Độ nhất quán với ảnh vào (LR-PSNR): thu nhỏ bicubic cả ảnh SR lẫn ảnh đáp án rồi
-    tính PSNR-Y. Mô hình bịa chi tiết có thể đạt LPIPS tốt nhưng làm đổi nội dung
-    tần thấp; số đo này bắt việc đó. Dùng ảnh đáp án thu nhỏ (không dùng ảnh LR đã
-    suy giảm) để số đo có nghĩa với mọi kiểu suy giảm.
+    """Consistency with the input (LR-PSNR): bicubic downscale of both the SR image and the ground truth,
+    then PSNR-Y. A model that invents detail can reach a good LPIPS while changing the
+    low-frequency content; this metric catches that. The downscaled ground truth is used (not the
+    degraded LR image), so that the metric is meaningful for every degradation type.
 
-    Chặn trên ở ``LR_PSNR_CAP`` (100 dB): ảnh SR thu nhỏ lại trùng khít ảnh đáp án thu nhỏ cho PSNR vô cực,
-    và một giá trị vô cực làm hỏng mọi trung bình."""
+    Capped at ``LR_PSNR_CAP`` (100 dB): an SR image whose downscaled version equals the downscaled ground truth has infinite PSNR,
+    and one infinite value ruins every mean."""
     from ..data.resize import imresize
 
     h, w = hr.shape[0] // scale, hr.shape[1] // scale
@@ -176,16 +176,16 @@ def lr_psnr(sr: np.ndarray, hr: np.ndarray, scale: int) -> float:
 
 
 class PerceptualMetrics:
-    """LPIPS (AlexNet) và DISTS, nạp một lần, dùng lại.
+    """LPIPS (AlexNet) and DISTS, loaded once and reused.
 
-    ``available`` cho biết số đo nào dùng được; ``reason`` ghi lý do nếu không.
-    Phiên bản thư viện và mạng nền được ghi vào ``info`` để lưu cùng kết quả.
+    ``available`` says which metrics can be used; ``reason`` gives the cause otherwise.
+    Library versions and backbones are recorded in ``info`` to be saved with the results.
     """
 
     def __init__(self, device: str = "cpu", want: tuple[str, ...] = ("lpips", "dists")):
         self.device = device
-        self.fn: dict = {}        # tên -> GpuFirst giữ mạng của số đo (ưu tiên ``device``, hết bộ nhớ thì CPU)
-        self._score: dict = {}    # tên -> hàm (mạng, x, y) -> float
+        self.fn: dict = {}        # name -> GpuFirst holding the metric network (prefers ``device``, CPU when out of memory)
+        self._score: dict = {}    # name -> function (net, x, y) -> float
         self.reason: dict = {}
         self.info: dict = {}
         for name in want:
@@ -204,14 +204,14 @@ class PerceptualMetrics:
                     self.info[name] = (f"pyiqa {getattr(pyiqa, '__version__', '?')}, {name}, "
                                        f"lower_better={getattr(net, 'lower_better', '?')}")
                 else:
-                    raise ValueError(f"số đo không biết: {name}")
-            except Exception as e:  # thiếu thư viện hoặc không tải được trọng số
+                    raise ValueError(f"unknown metric: {name}")
+            except Exception as e:  # missing library or weights could not be downloaded
                 self.fn.pop(name, None)
                 self.reason[name] = f"{type(e).__name__}: {str(e)[:200]}"
 
     def _add(self, name: str, factory, score):
-        """Đăng ký một số đo: ``factory(device)`` dựng mạng, ``score(mạng, x, y)`` trả về một số.
-        Mạng được dựng ngay (để lỗi nạp lộ ra ở đây); trả về bản vừa dựng."""
+        """Register a metric: ``factory(device)`` builds the network, ``score(net, x, y)`` returns a number.
+        The network is built at once (so that loading errors show here); returns it."""
         from ..device import GpuFirst
 
         runner = GpuFirst(factory, self.device, name=name).warm()
@@ -235,7 +235,7 @@ class PerceptualMetrics:
             y = torch.from_numpy(hr).permute(2, 0, 1).float().div(255).unsqueeze(0)
             for k, runner in self.fn.items():
                 score = self._score[k]
-                try:  # hết bộ nhớ GPU được GpuFirst đỡ (chạy lại trên CPU); lỗi khác thì ghi NaN
+                try:  # GPU out-of-memory is handled by GpuFirst (rerun on the CPU); other errors give NaN
                     out[k] = runner.run(lambda net, dev: score(net, x.to(dev), y.to(dev)))
                 except Exception:
                     out[k] = float("nan")
@@ -245,16 +245,16 @@ class PerceptualMetrics:
 def fr_metrics(sr: np.ndarray, hr: np.ndarray, scale: int, center_margin_lr: int = 8,
                box: tuple[int, int, int, int] | None = None,
                perceptual: PerceptualMetrics | None = None) -> dict:
-    """Bộ số đo cho một cặp ảnh uint8 RGB.
+    """Metrics for a pair of uint8 RGB images.
 
-    Ba phạm vi:
-    - toàn ảnh, bỏ viền ``scale`` px (hậu tố rỗng);
-    - vùng giữa, bỏ ``center_margin_lr * scale`` px mỗi cạnh (hậu tố ``_c``);
-    - trong hộp bao vùng tai ``box = (top, left, bottom, right)`` theo toạ độ HR
-      (hậu tố ``_box``), nếu có.
+    Three regions:
+    - whole image, with a border of ``scale`` px removed (no suffix);
+    - central region, ``center_margin_lr * scale`` px removed on every side (suffix ``_c``);
+    - inside the ear bounding box ``box = (top, left, bottom, right)`` in HR coordinates
+      (suffix ``_box``), if given.
     """
     if sr.shape != hr.shape:
-        raise ValueError(f"khác kích thước: {sr.shape} và {hr.shape}")
+        raise ValueError(f"different sizes: {sr.shape} and {hr.shape}")
     out: dict = {}
     sy, hy = rgb_to_y(sr), rgb_to_y(hr)
     b = scale

@@ -1,22 +1,22 @@
-"""SPAN (Swift Parameter-free Attention Network) với hai thứ có thể cấu hình
-mà bản gốc không có: kiểu đệm viền và số khối.
+"""SPAN (Swift Parameter-free Attention Network) with two configurable properties that the
+original does not have: the border padding mode and the number of blocks.
 
-Bản gốc: Wan và cộng sự, CVPRW 2024, https://github.com/hongyuanyu/SPAN.
-Tên tham số được giữ đúng như bản gốc, nên nạp được trọng số công bố (cả dạng
-huấn luyện có nhánh ``sk``/``conv`` lẫn dạng deploy chỉ có ``eval_conv``).
+Original: Wan et al., CVPRW 2024, https://github.com/hongyuanyu/SPAN.
+Parameter names are the same as in the original, so the published weights load (both the
+training form with ``sk``/``conv`` branches and the deploy form with ``eval_conv`` only).
 
-Công thức của một khối SPAB, theo bài gốc:
+Formula of one SPAB block, as in the original paper:
     H = c3(SiLU(c2(SiLU(c1(x)))))
     out = (H + x) * (sigmoid(H) - 0.5)
-tức là cộng phần dư trước rồi mới nhân với attention. Thứ tự ngược lại không
-gây lỗi chạy nhưng cho kết quả sai (tests/test_span.py kiểm công thức này).
+that is, the residual is added before multiplying by the attention. The reverse order does not
+raise an error but gives wrong results (tests/test_span.py checks this formula).
 
-Kiểu đệm viền (``padding_mode``):
-    'zeros'     như bản gốc
-    'replicate' lặp điểm ảnh viền
-    'reflect'   phản chiếu
-Kiểu đệm áp cho mọi tích chập 3×3 của mạng, ở cả nhánh huấn luyện lẫn nhánh đã
-gộp, nên hai nhánh luôn cho cùng kết quả (tests/test_span.py).
+Border padding (``padding_mode``):
+    'zeros'     as in the original
+    'replicate' repeat the border pixels
+    'reflect'   reflection
+The padding applies to every 3×3 convolution of the network, in the training branch and in the merged
+branch, so both branches always give the same result (tests/test_span.py).
 """
 from __future__ import annotations
 
@@ -29,18 +29,18 @@ _FPAD = {"zeros": "constant", "replicate": "replicate", "reflect": "reflect"}
 
 
 class Conv3XC(nn.Module):
-    """Tích chập 3×3 có tham số hóa lại.
+    """Reparameterisable 3×3 convolution.
 
-    Lúc huấn luyện: 1×1 -> 3×3 -> 1×1 (rộng gấp ``gain`` lần) cộng một nhánh tắt
-    1×1. Lúc suy luận: gộp thành một tích chập 3×3 (``eval_conv``).
-    ``deploy=True`` chỉ tạo ``eval_conv`` (dùng cho trọng số đã gộp).
+    During training: 1×1 -> 3×3 -> 1×1 (``gain`` times wider) plus a 1×1 skip
+    branch. At inference: merged into one 3×3 convolution (``eval_conv``).
+    ``deploy=True`` creates ``eval_conv`` only (for merged weights).
     """
 
     def __init__(self, c_in: int, c_out: int, gain: int = 2, bias: bool = True,
                  padding_mode: str = "zeros", deploy: bool = False):
         super().__init__()
         if padding_mode not in PADDING_MODES:
-            raise ValueError(f"padding_mode phải thuộc {PADDING_MODES}")
+            raise ValueError(f"padding_mode must be one of {PADDING_MODES}")
         self.padding_mode = padding_mode
         self.deploy = deploy
         if not deploy:
@@ -59,7 +59,7 @@ class Conv3XC(nn.Module):
 
     @torch.no_grad()
     def update_params(self) -> None:
-        """Gộp ba tích chập và nhánh tắt vào ``eval_conv``."""
+        """Merge the three convolutions and the skip branch into ``eval_conv``."""
         if self.deploy:
             return
         w1, b1 = self.conv[0].weight, self.conv[0].bias
@@ -77,7 +77,7 @@ class Conv3XC(nn.Module):
     def train(self, mode: bool = True):
         super().train(mode)
         if not mode:
-            self.update_params()  # vào chế độ eval thì gộp lại theo trọng số mới nhất
+            self.update_params()  # on switching to eval mode, merge again from the latest weights
         return self
 
     def switch_to_deploy(self) -> None:
@@ -89,10 +89,10 @@ class Conv3XC(nn.Module):
         self.deploy = True
 
     def unfreeze_deploy(self) -> None:
-        """Cho phép tinh chỉnh một mạng ở dạng đã gộp (trọng số công bố chỉ có
-        ``eval_conv``): bật gradient cho ``eval_conv``. Chỉ có nghĩa khi deploy=True."""
+        """Allow fine-tuning a network in merged form (the published weights have only
+        ``eval_conv``): enable gradients for ``eval_conv``. Meaningful only when deploy=True."""
         if not self.deploy:
-            raise RuntimeError("unfreeze_deploy chỉ dùng cho dạng đã gộp")
+            raise RuntimeError("unfreeze_deploy is only for the merged form")
         for q in self.eval_conv.parameters():
             q.requires_grad_(True)
 
@@ -112,20 +112,20 @@ class SPAB(nn.Module):
         self.act1 = nn.SiLU(inplace=False)
 
     def forward(self, x: torch.Tensor):
-        # Bản gốc dùng SiLU(inplace=True) lên chính out1, nên giá trị thứ hai trả
-        # về là out1 SAU kích hoạt. Ở đây viết tường minh để không phụ thuộc inplace.
+        # The original applies SiLU(inplace=True) to out1 itself, so the second returned value
+        # is out1 AFTER activation. Written explicitly here to avoid relying on inplace.
         a1 = self.act1(self.c1_r(x))
         a2 = self.act1(self.c2_r(a1))
         out3 = self.c3_r(a2)
         sim_att = torch.sigmoid(out3) - 0.5
-        out = (out3 + x) * sim_att  # cộng phần dư trước, nhân attention sau
+        out = (out3 + x) * sim_att  # add the residual first, then apply the attention
         return out, a1
 
 
 class SPAN(nn.Module):
-    """SPAN với ``feature_channels`` kênh và ``n_blocks`` khối (bản gốc: 48 và 6).
+    """SPAN with ``feature_channels`` channels and ``n_blocks`` blocks (original: 48 and 6).
 
-    Vào và ra: tensor RGB trong [0, 1].
+    Input and output: RGB tensors in [0, 1].
     """
 
     def __init__(self, num_in_ch: int = 3, num_out_ch: int = 3, feature_channels: int = 48,
@@ -133,13 +133,13 @@ class SPAN(nn.Module):
                  img_range: float = 1.0, rgb_mean=(0.4488, 0.4371, 0.4040), deploy: bool = False):
         super().__init__()
         if n_blocks < 2:
-            raise ValueError("n_blocks phải từ 2 trở lên")
+            raise ValueError("n_blocks must be at least 2")
         self.n_blocks = n_blocks
         self.upscale = upscale
         self.padding_mode = padding_mode
         self.feature_channels = feature_channels
-        # Dải giá trị là một phần của trọng số (mạng học với ảnh vào nhân img_range), nên nó nằm trong
-        # state_dict: checkpoint nào cũng mang theo, và nạp lại thì giá trị trong checkpoint thắng giá trị lúc dựng.
+        # The value range is part of the weights (the network is trained on input multiplied by img_range), so it is kept in the
+        # state_dict: every checkpoint carries it, and on loading the checkpoint value overrides the construction value.
         self.register_buffer("img_range", torch.tensor(float(img_range)))
         self.register_buffer("mean", torch.tensor(rgb_mean).view(1, 3, 1, 1), persistent=False)
         fc = feature_channels
@@ -155,8 +155,8 @@ class SPAN(nn.Module):
 
     def _load_from_state_dict(self, state_dict, prefix, local_metadata, strict, missing_keys, unexpected_keys,
                               error_msgs):
-        # Trọng số công bố không có khóa img_range: giữ giá trị lúc dựng, và vẫn nạp chặt được
-        # (cùng cách PyTorch xử lý num_batches_tracked của BatchNorm).
+        # The published weights have no img_range key: keep the construction value and still load strictly
+        # (the way PyTorch treats num_batches_tracked of BatchNorm).
         key = prefix + "img_range"
         if key not in state_dict:
             state_dict[key] = self.img_range.detach().clone()
@@ -164,7 +164,7 @@ class SPAN(nn.Module):
                                       error_msgs)
 
     def forward_features(self, x: torch.Tensor) -> torch.Tensor:
-        """Đặc trưng ngay trước tầng phóng (dùng cho các đầu tùy chọn)."""
+        """Features just before the upsampling layer (for the optional heads)."""
         x = (x - self.mean) * self.img_range
         feat = self.conv_1(x)
         out = feat
@@ -189,12 +189,12 @@ class SPAN(nn.Module):
 
 
 def is_deploy_state_dict(sd: dict) -> bool:
-    """True nếu trọng số chỉ có ``eval_conv`` (đã gộp nhánh)."""
+    """True if the weights have ``eval_conv`` only (branches merged)."""
     return not any(".sk." in k or ".conv.0." in k for k in sd)
 
 
 def switch_all_to_deploy(model: nn.Module) -> nn.Module:
-    """Gộp mọi ``Conv3XC`` trong ``model`` (kể cả khi SPAN nằm trong một lớp bọc)."""
+    """Merge every ``Conv3XC`` in ``model`` (also when SPAN sits inside a wrapper)."""
     for m in model.modules():
         if isinstance(m, Conv3XC):
             m.switch_to_deploy()

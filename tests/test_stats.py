@@ -15,7 +15,7 @@ def _sim(seed, n_subj=60, per=7, effect=0.05):
 
 
 def test_cluster_bootstrap_coverage_is_nominal():
-    """Trên dữ liệu giả có hiệu ứng biết trước, khoảng tin cậy 95% phải phủ giá trị thật khoảng 95% số lần."""
+    """On synthetic data with a known effect, the 95% confidence interval must cover the true value about 95% of the time."""
     hit = 0
     for i in range(200):
         d, cl = _sim(i)
@@ -25,7 +25,7 @@ def test_cluster_bootstrap_coverage_is_nominal():
 
 
 def test_image_level_bootstrap_would_be_too_narrow():
-    """Lấy mẫu lại theo ảnh (bỏ qua cụm) cho khoảng hẹp hơn: lý do phải lấy mẫu lại theo người."""
+    """Resampling by image (ignoring clusters) gives a narrower interval: the reason to resample by subject."""
     d, cl = _sim(3, effect=0.0)
     by_subject = paired_diff(d, np.zeros_like(d), cl, n_boot=800)
     by_image = paired_diff(d, np.zeros_like(d), np.arange(len(d)), n_boot=800)
@@ -46,8 +46,8 @@ def test_interaction_detects_difference_of_gains():
     cl = np.repeat(np.arange(50), 4)
     b1 = r.normal(30, 1, 200)
     b2 = r.normal(30, 1, 200)
-    a1 = b1 + 0.30 + r.normal(0, 0.05, 200)   # phần hơn lớn ở điều kiện 1
-    a2 = b2 + 0.05 + r.normal(0, 0.05, 200)   # phần hơn nhỏ ở điều kiện 2
+    a1 = b1 + 0.30 + r.normal(0, 0.05, 200)   # large gain under condition 1
+    a2 = b2 + 0.05 + r.normal(0, 0.05, 200)   # small gain under condition 2
     e = interaction(a1, b1, cl, a2, b2, cl, n_boot=500)
     assert abs(e.point - 0.25) < 0.02 and e.excludes_zero()
     e0 = interaction(a1, b1, cl, a1, b1, cl, n_boot=200)
@@ -74,6 +74,6 @@ def test_tau_b_treats_inseparable_pairs_as_ties():
     b = pd.DataFrame({"m1": base + 0.1, "m2": base + 0.6, "m3": base + 0.6 + r.normal(0, 0.2, 200)})
     sa, sb = pairwise_signs(a, cl, n_boot=300), pairwise_signs(b, cl, n_boot=300)
     assert sa[("m1", "m2")] == 1 and sb[("m1", "m2")] == -1
-    assert sa[("m2", "m3")] == 0  # không tách được: hòa
+    assert sa[("m2", "m3")] == 0  # cannot be separated: tie
     t = kendall_tau_b(sa, sb)
     assert t["discordant"] == 2 and ("m1", "m2") in t["reversals"] and t["tau_b"] < 0

@@ -1,5 +1,5 @@
-"""Cấu hình pytest. Một số kiểm thử cần trọng số công bố hoặc bộ Set5; chúng tự
-bỏ qua (skip) nếu thiếu:
+"""pytest configuration. Some tests need published weights or the Set5 set; they are
+skipped when these are missing:
 
     EARSR_WEIGHTS=/path/weights  EARSR_SET5=/path/Set5_HR  pytest -q
 """
@@ -12,8 +12,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-# Kiểm thử chỉ chạy mô hình rất nhỏ. Một luồng nhanh hơn nhiều luồng ở cỡ này và
-# tránh tranh chấp luồng trên máy ít lõi. Đặt EARSR_TEST_THREADS để đổi.
+# The tests run very small models only. One thread is faster than many at this size and
+# avoids thread contention on machines with few cores. Set EARSR_TEST_THREADS to change it.
 try:
     import torch
 
@@ -26,7 +26,7 @@ except ImportError:
 def weights_dir():
     d = Path(os.environ.get("EARSR_WEIGHTS", ROOT / "weights"))
     if not d.is_dir() or not any(d.iterdir()):
-        pytest.skip("không có thư mục trọng số (EARSR_WEIGHTS)")
+        pytest.skip("no weights folder (EARSR_WEIGHTS)")
     return d
 
 
@@ -34,5 +34,5 @@ def weights_dir():
 def set5_dir():
     d = os.environ.get("EARSR_SET5")
     if not d or not Path(d).is_dir():
-        pytest.skip("không có bộ Set5 (EARSR_SET5)")
+        pytest.skip("no Set5 set (EARSR_SET5)")
     return Path(d)

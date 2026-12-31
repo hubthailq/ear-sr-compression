@@ -1,17 +1,17 @@
-"""N2 (a): bộ phân loại "mô phỏng hay thật".
+"""N2 (a): a "simulated or real" classifier.
 
-Câu hỏi: ảnh LR do một kiểu suy giảm tạo ra có giống ảnh nhỏ thật không? Một bộ
-phân loại nhỏ được huấn luyện để tách patch của ảnh nhỏ thật khỏi patch của ảnh
-mô phỏng. Kiểu suy giảm càng giống thật thì độ chính xác càng gần 50%.
+Question: do the LR images made by a degradation type look like real small images? A small
+classifier is trained to separate patches of real small images from patches of
+simulated images. The more realistic the degradation, the closer the accuracy is to 50%.
 
-Cách tránh để bộ phân loại dựa vào nội dung thay vì suy giảm (mục 1.7):
-- ảnh mô phỏng được tạo từ ảnh LỚN của chính bộ ảnh ngoài thực tế, của cùng nhóm
-  người, và được đưa về cùng phân bố cỡ với ảnh nhỏ thật;
-- bộ phân loại chỉ nhìn patch nhỏ (mặc định 16×16);
-- chia train và test theo người.
+To keep the classifier from relying on content instead of degradation:
+- simulated images are made from LARGE images of the same in-the-wild set and the same
+  subjects, and brought to the same size distribution as the real small images;
+- the classifier sees only small patches (16×16 by default);
+- train and test are split by subject.
 
-Giới hạn phải nêu trong bài: độ chính xác gần 50% chỉ nói bộ phân loại NÀY không
-tách được; nó không chứng minh hai phân bố trùng nhau.
+Limitation to state: an accuracy near 50% only says that THIS classifier cannot
+separate them; it does not prove that the two distributions coincide.
 """
 from __future__ import annotations
 
@@ -26,7 +26,7 @@ from ..degrade.pipelines import DegradeParams, degrade
 
 def simulate_small(large: np.ndarray, short: int, kind: str, scale: int = 4, params: DegradeParams | None = None,
                    seed: int = 0, key: str = "") -> np.ndarray | None:
-    """Ảnh lớn -> ảnh LR mô phỏng có cạnh ngắn ``short``. None nếu ảnh lớn không đủ lớn."""
+    """Large image -> simulated LR image with short side ``short``. None if the large image is not large enough."""
     if min(large.shape[:2]) < short * scale:
         return None
     hr = resize_short_side(large, short * scale, multiple=scale)
@@ -66,12 +66,12 @@ def _to_t(a: np.ndarray, device: str) -> torch.Tensor:
 
 def train_classifier(real: list, sim: list, patch: int = 16, steps: int = 2000, batch: int = 128,
                      lr: float = 1e-3, width: int = 32, device: str = "cpu", seed: int = 0) -> PatchNet:
-    """``real``, ``sim``: danh sách ảnh uint8. Mỗi lô cân bằng hai lớp (nhãn 1 = thật)."""
-    for name, lst in (("thật", real), ("mô phỏng", sim)):
+    """``real``, ``sim``: lists of uint8 images. Every batch is balanced between the classes (label 1 = real)."""
+    for name, lst in (("real", real), ("simulated", sim)):
         if not lst:
-            raise ValueError(f"không có ảnh {name} để huấn luyện")
+            raise ValueError(f"no {name} images to train on")
         if min(min(i.shape[:2]) for i in lst) < patch:
-            raise ValueError(f"có ảnh {name} nhỏ hơn patch {patch}")
+            raise ValueError(f"some {name} images are smaller than patch {patch}")
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     net = PatchNet(width).to(device)
@@ -94,7 +94,7 @@ def train_classifier(real: list, sim: list, patch: int = 16, steps: int = 2000, 
 
 @torch.no_grad()
 def score_images(net: PatchNet, images: list, patch: int = 16, device: str = "cpu") -> np.ndarray:
-    """Với mỗi ảnh: tỉ lệ patch (lưới không chồng) được đoán là 'thật'."""
+    """For each image: fraction of patches (non-overlapping grid) predicted as 'real'."""
     out = []
     for img in images:
         out.append(float((net(_to_t(_grid_patches(img, patch), device)) > 0).float().mean()))
@@ -107,18 +107,18 @@ def balanced_accuracy(p_real_on_real: np.ndarray, p_real_on_sim: np.ndarray) -> 
 
 def realism_test(real: dict, sims: dict, patch: int = 16, steps: int = 2000, test_frac: float = 0.3,
                  n_seeds: int = 3, n_boot: int = 2000, device: str = "cpu", seed: int = 0, width: int = 32) -> dict:
-    """Chạy phép thử cho từng kiểu suy giảm.
+    """Run the test for every degradation type.
 
-    ``real``: dict người -> danh sách ảnh nhỏ thật.
-    ``sims``: dict kiểu -> (dict người -> danh sách ảnh mô phỏng).
-    Người được chia train và test một lần (cùng cách chia cho mọi kiểu). Với mỗi
-    kiểu: huấn luyện ``n_seeds`` bộ phân loại, lấy trung bình điểm theo ảnh test.
-    Trả về độ chính xác cân bằng (theo patch) kèm khoảng tin cậy bootstrap theo
-    người, và với mỗi cặp kiểu, hiệu của |độ chính xác − 0,5|.
+    ``real``: dict subject -> list of real small images.
+    ``sims``: dict kind -> (dict subject -> list of simulated images).
+    Subjects are split into train and test once (the same split for all kinds). For each
+    kind: train ``n_seeds`` classifiers and average the scores per test image.
+    Returns the balanced accuracy (per patch) with a subject bootstrap confidence
+    interval, and for each pair of kinds the difference in |accuracy − 0.5|.
     """
     subjects = sorted(set(real) & set.intersection(*(set(v) for v in sims.values())))
     if len(subjects) < 4:
-        raise ValueError("cần ít nhất 4 người có cả ảnh thật lẫn ảnh mô phỏng")
+        raise ValueError("at least 4 subjects with both real and simulated images are required")
     rng = np.random.default_rng(seed)
     perm = [subjects[i] for i in rng.permutation(len(subjects))]
     n_te = max(2, int(round(len(perm) * test_frac)))

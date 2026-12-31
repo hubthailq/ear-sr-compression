@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Đối chứng thứ tự suy giảm. Chỉ chấm, không huấn luyện.
-# AMI, ảnh vào 36 px (đáp án 144), mọi người; 16 mô hình công bố, bicubic, và SPAN tinh chỉnh (est, JPEG 75; 5 fold,
-# mỗi mô hình chỉ chấm người test của fold của nó). Các kiểu ảnh vào (earsr/degrade/pipelines.py):
-#   bicjpeg75, bicjpeg93      : như bài (thu nhỏ rồi nén, lưới khối thẳng với ảnh, màu 4:2:0)
-#   bicjpeg75c444             : như trên nhưng không lấy mẫu màu
-#   shiftjpeg75, shiftjpeg93  : lưới khối lệch 1..7 px so với ảnh (ảnh cắt từ ảnh đã nén)
-#   dbljpeg93to75             : nén 93 lệch lưới, cắt, rồi lưu lại ở 75
-#   jpeg75bic                 : nén ảnh lớn trước, thu nhỏ sau
-# Dùng (từ gốc repo):  bash scripts/run_order_control.sh        (khoảng 20 đến 40 phút trên GPU, ước lượng)
-# Biến môi trường: PYTHON; RES (mặc định results); RUNS (mặc định runs); LIMIT (thử N ảnh); NORUNS=1 bỏ mô hình tinh chỉnh.
+# Control of the degradation order. Scoring only, no training.
+# AMI, 36 px input (ground truth 144), all subjects; 16 published models, bicubic, and fine-tuned SPAN (est, JPEG 75; 5 folds,
+# each model scores only the test subjects of its own fold). Input kinds (earsr/degrade/pipelines.py):
+#   bicjpeg75, bicjpeg93      : as in the paper (downscale then compress, block grid aligned with the image, 4:2:0 chroma)
+#   bicjpeg75c444             : as above without chroma subsampling
+#   shiftjpeg75, shiftjpeg93  : block grid offset 1..7 px from the image (a crop of a compressed image)
+#   dbljpeg93to75             : compressed at 93 off grid, cropped, then saved again at 75
+#   jpeg75bic                 : the large image compressed first, downscaled afterwards
+# Usage (from the repository root):  bash scripts/run_order_control.sh        (about 20 to 40 minutes on a GPU, estimated)
+# Environment variables: PYTHON; RES (default results); RUNS (default runs); LIMIT (try N images); NORUNS=1 skips the fine-tuned models.
 set -euo pipefail
 PY="${PYTHON:-python}"; command -v "$PY" >/dev/null 2>&1 || PY=python3
 RES="${RES:-results}"; RUNS="${RUNS:-runs}"
@@ -21,9 +21,9 @@ M=(bicubic span_ch48 span_ch28 span_ch26 rlfn efdn safmnpp smfan msrresnet edsr_
 if [ "${NORUNS:-0}" != "1" ]; then
   shopt -s nullglob
   R=("$RUNS"/N2_span-zero+xearvn_pub_rand_x4_hrall_est_f? "$RUNS"/N2_span-zero+xearvn_pub_rand_x4_hrall_bicjpeg75_f?)
-  [ "${#R[@]}" -eq 10 ] || { echo "LỖI: cần 10 lần chạy SPAN (est và bicjpeg75, 5 fold), thấy ${#R[@]}" >&2; exit 1; }
+  [ "${#R[@]}" -eq 10 ] || { echo "ERROR: 10 SPAN runs needed (est and bicjpeg75, 5 folds), found ${#R[@]}" >&2; exit 1; }
   "$PY" scripts/evaluate.py --bench data/bench/ami --tiers 144 --kinds "${K[@]}" --models --runs "${R[@]}" \
         --out "$RES/order" --no-perceptual ${LIM[@]+"${LIM[@]}"}
 fi
-echo "$RES/order: $(ls "$RES/order"/*.csv | wc -l | tr -d ' ') file (đủ là 189)"
-echo "Xong."
+echo "$RES/order: $(ls "$RES/order"/*.csv | wc -l | tr -d ' ') files (complete is 189)"
+echo "Done."

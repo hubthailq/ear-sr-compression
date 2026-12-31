@@ -1,34 +1,35 @@
-# Đo độ trễ trên điện thoại Android (số đo thứ hai, mục 1.5)
+# Measuring latency on an Android phone (second measurement)
 
-**Trạng thái: hướng dẫn, chưa chạy trên thiết bị nào.** Các lệnh dưới đây theo tài liệu của ncnn; hãy đối
-chiếu với phiên bản bạn tải về và ghi lại phiên bản đó cùng số đo.
+**Status: instructions only, not run on any device.** The commands below follow the ncnn documentation; check them
+against the version you download and record that version with the numbers.
 
-Mục đích: một số đo CPU của điện thoại, cùng giao thức với Jetson (ảnh vào 48×68 ở ×4, lô 1, 50 lượt làm
-nóng, 500 lượt đo, báo trung vị và phân vị 95). Đây là số đo phụ; số đo chính vẫn là Jetson.
+Goal: a CPU number from a phone, with the same protocol as on the Jetson (input 48×68 at ×4, batch 1, 50 warm-up runs,
+500 timed runs, median and 95th percentile). This is a secondary number; the main one remains the Jetson.
 
-## Cách đề xuất: ncnn + `benchncnn` qua adb
+## Suggested route: ncnn + `benchncnn` over adb
 
-1. Xuất ONNX trên máy tính (đã có): `python scripts/export_for_device.py` → `deploy_jetson/onnx/*.onnx`.
-2. Chuyển ONNX sang ncnn bằng `pnnx` (đi kèm ncnn):
+1. Export ONNX on the computer (already available): `python scripts/export_for_device.py` → `deploy_jetson/onnx/*.onnx`.
+2. Convert ONNX to ncnn with `pnnx` (shipped with ncnn):
    `pnnx model.onnx inputshape=[1,3,68,48]` → `model.ncnn.param`, `model.ncnn.bin`.
-   Mô hình nào `pnnx` báo toán tử không hỗ trợ thì ghi vào bảng là "không chuyển được", như cách làm với
-   TensorRT. Kiểu đệm `reflect` và `replicate` cần kiểm riêng: ncnn có lớp `Padding` với ba kiểu, nhưng
-   phải xem file `.param` sinh ra có dùng đúng kiểu không.
-3. Tải bản dựng sẵn `ncnn-android` (có `benchncnn`), đẩy sang máy:
+   If `pnnx` reports an unsupported operator for a model, enter it in the table as "could not be converted", as is done
+   for TensorRT. The `reflect` and `replicate` padding types need a separate check: ncnn has a `Padding` layer with three
+   types, but the generated `.param` file must be inspected to see that the right type is used.
+3. Download the prebuilt `ncnn-android` (it contains `benchncnn`) and push it to the phone:
    `adb push benchncnn /data/local/tmp/ && adb push *.param /data/local/tmp/`
-4. Chạy, ví dụ 4 luồng, lõi lớn, CPU:
+4. Run, for example with 4 threads, big cores, CPU:
    `adb shell "cd /data/local/tmp && ./benchncnn 500 4 2 -1 0 param=model.ncnn.param shape=[48,68,3]"`
-   (thứ tự tham số: số lượt, số luồng, chế độ lõi, GPU (−1 là CPU), thời gian nghỉ; kiểm lại bằng
-   `./benchncnn` không tham số).
-5. `benchncnn` in min, max, avg. Giao thức của bài cần trung vị và phân vị 95: nếu bản bạn dùng không in,
-   chạy 5 lần × 100 lượt và báo trung vị của các giá trị avg, kèm ghi chú rằng đây không phải phân vị 95.
+   (argument order: loop count, threads, core mode, GPU (−1 is CPU), cooling time; confirm by running `./benchncnn`
+   without arguments).
+5. `benchncnn` prints min, max, avg. The protocol needs the median and the 95th percentile: if your build does not print
+   them, run 5 × 100 loops and report the median of the avg values, noting that this is not the 95th percentile.
 
-## Ghi lại cùng số đo
+## Record with the numbers
 
-Tên máy và chip; phiên bản Android; phiên bản ncnn; số luồng và chế độ lõi; máy có cắm sạc không; nhiệt độ
-(đo sau khi để máy nghỉ 5 phút); FP32 hay FP16 (`use_fp16_*` trong ncnn mặc định bật trên ARM).
+Phone and chip; Android version; ncnn version; number of threads and core mode; whether the phone was charging;
+temperature (measure after the phone has rested for 5 minutes); FP32 or FP16 (`use_fp16_*` in ncnn is on by default on
+ARM).
 
-## Kiểm đầu ra
+## Check the output
 
-Trước khi tin số độ trễ, so đầu ra ncnn với PyTorch trên một ảnh: PSNR so với đáp án lệch không quá
-0,05 dB (cùng điều kiện như với TensorRT).
+Before trusting a latency number, compare the ncnn output with PyTorch on one image: the PSNR against the ground truth
+should differ by no more than 0.05 dB (the same condition as for TensorRT).

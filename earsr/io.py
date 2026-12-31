@@ -1,4 +1,4 @@
-"""Đọc và ghi ảnh; chuyển giữa uint8 H×W×3 (RGB) và tensor 1×3×H×W trong [0, 1]."""
+"""Image reading and writing; conversion between uint8 H×W×3 (RGB) and 1×3×H×W tensors in [0, 1]."""
 from __future__ import annotations
 
 import hashlib
@@ -10,12 +10,12 @@ import torch
 
 
 def imread_rgb(path: str | Path) -> np.ndarray:
-    """Đọc ảnh thành uint8 H×W×3, thứ tự RGB. Ảnh xám được lặp thành 3 kênh."""
+    """Read an image as uint8 H×W×3 in RGB order. Grey images are repeated to 3 channels."""
     img = cv2.imread(str(path), cv2.IMREAD_UNCHANGED)
     if img is None:
-        raise FileNotFoundError(f"không đọc được ảnh: {path}")
+        raise FileNotFoundError(f"cannot read image: {path}")
     if img.dtype != np.uint8:
-        raise ValueError(f"chỉ hỗ trợ ảnh 8 bit: {path} ({img.dtype})")
+        raise ValueError(f"only 8-bit images are supported: {path} ({img.dtype})")
     if img.ndim == 2:
         img = np.stack([img] * 3, axis=-1)
     elif img.shape[2] == 4:
@@ -26,23 +26,23 @@ def imread_rgb(path: str | Path) -> np.ndarray:
 
 
 def imwrite_rgb(path: str | Path, img: np.ndarray) -> None:
-    """Ghi ảnh uint8 RGB thành PNG (không mất mát)."""
+    """Write a uint8 RGB image as PNG (lossless)."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     if img.dtype != np.uint8:
-        raise ValueError("imwrite_rgb chỉ nhận uint8")
+        raise ValueError("imwrite_rgb accepts uint8 only")
     ok = cv2.imwrite(str(path), img[:, :, ::-1], [cv2.IMWRITE_PNG_COMPRESSION, 3])
     if not ok:
-        raise IOError(f"không ghi được ảnh: {path}")
+        raise IOError(f"cannot write image: {path}")
 
 
 def to_tensor(img: np.ndarray) -> torch.Tensor:
-    """uint8 H×W×3 -> float32 1×3×H×W trong [0, 1]."""
+    """uint8 H×W×3 -> float32 1×3×H×W in [0, 1]."""
     return torch.from_numpy(np.ascontiguousarray(img)).permute(2, 0, 1).float().div_(255.0).unsqueeze(0)
 
 
 def to_uint8(t: torch.Tensor) -> np.ndarray:
-    """float 1×3×H×W (hoặc 3×H×W) trong [0, 1] -> uint8 H×W×3, làm tròn và cắt ngưỡng."""
+    """float 1×3×H×W (or 3×H×W) in [0, 1] -> uint8 H×W×3, rounded and clipped."""
     if t.dim() == 4:
         t = t[0]
     x = t.detach().float().clamp_(0, 1).mul(255.0).round().permute(1, 2, 0).cpu().numpy()

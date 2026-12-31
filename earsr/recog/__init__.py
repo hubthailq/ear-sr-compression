@@ -1,6 +1,6 @@
-"""Đo nhận dạng tai trên ảnh nhỏ thật.
+"""Ear identification on real small images.
 
-Ảnh nhỏ thật không có đáp án độ phân giải cao, nên PSNR không tính được. Nhãn danh tính thì có: phóng ảnh nhỏ bằng
-từng phương pháp, rồi so đặc trưng với ảnh lớn của cùng người. Mạng nhận dạng đóng băng và chỉ học trên ảnh lớn của
-những người không thuộc nhóm chấm.
+Real small images have no high-resolution ground truth, so PSNR cannot be computed. Identity labels exist: upscale the small image
+with each method and compare its features with large images of the same subject. The recognition network is frozen and trained only on large images of
+subjects outside the scoring group.
 """

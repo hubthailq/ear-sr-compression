@@ -1,13 +1,13 @@
-"""Khảo sát người xem (P9): tạo một trang HTML tự chứa và phân tích phiếu trả lời.
+"""Viewer study (P9): build a self-contained HTML page and analyse the answer sheets.
 
-Hai phần:
-- 'ref'   : có đáp án ở giữa; câu hỏi "ảnh nào giống ảnh ở giữa hơn" (độ trung thực).
-- 'noref' : không có đáp án (ảnh nhỏ thật); câu hỏi "ảnh nào rõ hơn" (sở thích).
+Two parts:
+- 'ref'   : the ground truth is in the middle; question "which image is closer to the middle one" (fidelity).
+- 'noref' : no ground truth (real small images); question "which image is clearer" (preference).
 
-Người xem không biết mô hình: trang HTML chỉ chứa mã thử ngẫu nhiên; bảng giải
-mã (mã thử -> mô hình bên trái, bên phải) nằm ở file riêng, KHÔNG gửi cho người
-xem. Thứ tự câu hỏi được xáo riêng cho từng người xem (trong trình duyệt); vị trí
-trái phải được gieo ngẫu nhiên lúc tạo trang.
+Viewers do not see model names: the HTML page holds random trial codes only; the decoding
+table (trial code -> left model, right model) is a separate file, NOT sent to viewers.
+The order of questions is shuffled for each viewer (in the browser); the left and right
+positions are drawn at random when the page is built.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ import numpy as np
 import pandas as pd
 
 HTML = """<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
 <style>
 body{font-family:system-ui,sans-serif;margin:0;background:#777;color:#fff;text-align:center}
@@ -40,26 +40,26 @@ input{font-size:16px;padding:6px}
 <div id="top"><span id="prog"></span></div>
 <div id="start" style="padding:30px;font-size:17px">
 <p>__INTRO__</p>
-<p>Mã người xem: <input id="vid" placeholder="ví dụ V01"></p>
-<p>Bấm vào ảnh bạn chọn, hoặc dùng phím ← và →. Không có giới hạn thời gian. Giữ nguyên độ phóng của trình duyệt (100%).</p>
-<button onclick="begin()">Bắt đầu</button></div>
+<p>Viewer code: <input id="vid" placeholder="e.g. V01"></p>
+<p>Click the image you choose, or use the ← and → keys. There is no time limit. Keep the browser zoom unchanged (100%).</p>
+<button onclick="begin()">Start</button></div>
 <div id="main" style="display:none"><div id="q"></div><div id="row"></div></div>
-<div id="end">Xong. Cảm ơn bạn.<br><button onclick="save()">Tải phiếu trả lời (.json)</button>
-<p style="font-size:14px">Gửi file vừa tải cho người tổ chức.</p></div>
+<div id="end">Done. Thank you.<br><button onclick="save()">Download the answer sheet (.json)</button>
+<p style="font-size:14px">Send the downloaded file to the organiser.</p></div>
 <script>
 const TRIALS = __TRIALS__;
 const STUDY = "__STUDY__";
-const Q = {ref: "Ảnh nào GIỐNG ảnh ở giữa hơn?", noref: "Ảnh nào RÕ hơn?"};
+const Q = {ref: "Which image is CLOSER to the middle one?", noref: "Which image is CLEARER?"};
 let order = [], i = 0, ans = [], t0 = 0, viewer = "";
 function shuffle(a){for(let k=a.length-1;k>0;k--){const j=Math.floor(Math.random()*(k+1));[a[k],a[j]]=[a[j],a[k]];}return a;}
 function fig(src, cap, side){const f=document.createElement("figure");const im=document.createElement("img");
   im.src=src;im.width=TRIALS[order[i]].w;im.height=TRIALS[order[i]].h;f.appendChild(im);
   const c=document.createElement("figcaption");c.textContent=cap;f.appendChild(c);
   if(side){f.className="pick";im.onclick=()=>choose(side);}return f;}
-function show(){const t=TRIALS[order[i]];document.getElementById("prog").textContent="Câu "+(i+1)+" / "+order.length;
+function show(){const t=TRIALS[order[i]];document.getElementById("prog").textContent="Question "+(i+1)+" / "+order.length;
   document.getElementById("q").textContent=Q[t.part];const r=document.getElementById("row");r.innerHTML="";
-  r.appendChild(fig(t.left,"Trái (←)","L"));if(t.ref){r.appendChild(fig(t.ref,"Ảnh gốc",null));}
-  r.appendChild(fig(t.right,"Phải (→)","R"));t0=performance.now();}
+  r.appendChild(fig(t.left,"Left (←)","L"));if(t.ref){r.appendChild(fig(t.ref,"Original",null));}
+  r.appendChild(fig(t.right,"Right (→)","R"));t0=performance.now();}
 function choose(side){ans.push({trial:TRIALS[order[i]].id,choice:side,ms:Math.round(performance.now()-t0),pos:i});
   i++;if(i<order.length){show();}else{document.getElementById("main").style.display="none";
   document.getElementById("end").style.display="block";}}
@@ -78,31 +78,31 @@ function save(){const blob=new Blob([JSON.stringify({study:STUDY,viewer:viewer,d
 def _data_uri(img: np.ndarray) -> str:
     ok, buf = cv2.imencode(".png", img[:, :, ::-1])
     if not ok:
-        raise RuntimeError("không mã hóa được PNG")
+        raise RuntimeError("PNG encoding failed")
     return "data:image/png;base64," + base64.b64encode(buf.tobytes()).decode()
 
 
 def build_study(items: list[dict], pairs: list[tuple[str, str]], out_html: str | Path, out_key: str | Path,
-                study: str = "earsr", zoom: int = 2, seed: int = 0, title: str = "Khảo sát chất lượng ảnh",
-                intro: str = "Mỗi câu hiện hai ảnh. Hãy chọn theo câu hỏi ở đầu trang.") -> pd.DataFrame:
-    """``items``: mỗi phần tử {'key': mã ảnh, 'part': 'ref' | 'noref', 'ref': ảnh uint8 hoặc None,
-    'outputs': {tên mô hình: ảnh uint8}}. ``pairs``: các cặp mô hình cần so.
-    Ảnh hiển thị ở độ phóng nguyên ``zoom`` lần, không nội suy (image-rendering: pixelated).
-    Trả về bảng giải mã (cũng được ghi ra ``out_key``).
+                study: str = "earsr", zoom: int = 2, seed: int = 0, title: str = "Image quality study",
+                intro: str = "Each question shows two images. Choose according to the question at the top of the page.") -> pd.DataFrame:
+    """``items``: each is {'key': image id, 'part': 'ref' | 'noref', 'ref': uint8 image or None,
+    'outputs': {model name: uint8 image}}. ``pairs``: the model pairs to compare.
+    Images are shown at integer zoom ``zoom``, without interpolation (image-rendering: pixelated).
+    Returns the decoding table (also written to ``out_key``).
     """
     rng = np.random.default_rng(seed)
     trials, key_rows = [], []
     for it in items:
         if it["part"] not in ("ref", "noref"):
-            raise ValueError("part phải là 'ref' hoặc 'noref'")
+            raise ValueError("part must be 'ref' or 'noref'")
         if it["part"] == "ref" and it.get("ref") is None:
-            raise ValueError(f"{it['key']}: phần 'ref' cần ảnh đáp án")
+            raise ValueError(f"{it['key']}: part 'ref' needs a ground-truth image")
         for a, b in pairs:
             if a not in it["outputs"] or b not in it["outputs"]:
                 continue
             ia, ib = it["outputs"][a], it["outputs"][b]
             if ia.shape != ib.shape or (it.get("ref") is not None and it["ref"].shape != ia.shape):
-                raise ValueError(f"{it['key']}: các ảnh của một câu phải cùng kích thước")
+                raise ValueError(f"{it['key']}: the images of one question must have the same size")
             swap = bool(rng.random() < 0.5)
             left, right = (b, a) if swap else (a, b)
             tid = hashlib.sha1(f"{study}|{seed}|{it['key']}|{a}|{b}".encode()).hexdigest()[:10]
@@ -112,7 +112,7 @@ def build_study(items: list[dict], pairs: list[tuple[str, str]], out_html: str |
             key_rows.append({"trial": tid, "image": it["key"], "subject": it.get("subject", ""), "part": it["part"],
                              "left": left, "right": right, "pair": f"{a}|{b}"})
     if not trials:
-        raise ValueError("không tạo được câu hỏi nào (kiểm tra tên mô hình trong pairs)")
+        raise ValueError("no question could be built (check the model names in pairs)")
     html = (HTML.replace("__TRIALS__", json.dumps(trials)).replace("__STUDY__", study)
             .replace("__TITLE__", title).replace("__INTRO__", intro))
     Path(out_html).parent.mkdir(parents=True, exist_ok=True)
@@ -124,8 +124,8 @@ def build_study(items: list[dict], pairs: list[tuple[str, str]], out_html: str |
 
 
 def load_answers(files: list, key: pd.DataFrame) -> pd.DataFrame:
-    """Nối các phiếu trả lời với bảng giải mã. Cột ``chose_a`` = 1 nếu người xem chọn
-    mô hình đứng trước trong cặp 'a|b'."""
+    """Join the answer sheets with the decoding table. Column ``chose_a`` = 1 if the viewer chose
+    the first model of the pair 'a|b'."""
     rows = []
     for f in files:
         d = json.loads(Path(f).read_text(encoding="utf-8"))
@@ -133,12 +133,12 @@ def load_answers(files: list, key: pd.DataFrame) -> pd.DataFrame:
             rows.append({"viewer": d["viewer"], "trial": a["trial"], "choice": a["choice"], "ms": a.get("ms")})
     ans = pd.DataFrame(rows)
     if ans.empty:
-        raise ValueError("không có câu trả lời nào")
+        raise ValueError("there are no answers")
     if ans.duplicated(["viewer", "trial"]).any():
-        raise ValueError("một người xem trả lời một câu hai lần (trùng mã người xem?)")
+        raise ValueError("one viewer answered a question twice (duplicate viewer code?)")
     m = ans.merge(key, on="trial", how="left")
     if m.pair.isna().any():
-        raise ValueError("có câu trả lời không khớp bảng giải mã (sai file key?)")
+        raise ValueError("some answers do not match the decoding table (wrong key file?)")
     a_model = m.pair.str.split("|").str[0]
     chosen = np.where(m.choice == "L", m.left, m.right)
     m["chose_a"] = (chosen == a_model).astype(int)
@@ -146,9 +146,9 @@ def load_answers(files: list, key: pd.DataFrame) -> pd.DataFrame:
 
 
 def analyze(m: pd.DataFrame, n_boot: int = 5000, seed: int = 0) -> pd.DataFrame:
-    """Với mỗi (phần, cặp): tỉ lệ chọn mô hình thứ nhất, khoảng tin cậy 95% bằng
-    bootstrap theo NGƯỜI XEM (đơn vị độc lập), và kiểm định dấu trên tỉ lệ của
-    từng người xem. Kèm tỉ lệ chọn bên trái (kiểm thiên lệch vị trí)."""
+    """For each (part, pair): fraction choosing the first model, 95% confidence interval by
+    bootstrap over VIEWERS (the independent unit), and a sign test on each viewer's
+    fraction. Also the fraction choosing the left image (check of position bias)."""
     from scipy.stats import binomtest
 
     rng = np.random.default_rng(seed)
@@ -172,8 +172,8 @@ def analyze(m: pd.DataFrame, n_boot: int = 5000, seed: int = 0) -> pd.DataFrame:
 
 
 def metric_agreement(m: pd.DataFrame, metric_by_model: dict, lower_is_better: bool = True) -> dict:
-    """Tỉ lệ ảnh mà một số đo (ví dụ LPIPS) và đa số người xem cùng chọn (mục 1.9).
-    ``metric_by_model``: dict (image, model) -> giá trị số đo. Ảnh hòa phiếu bị bỏ."""
+    """Fraction of images on which a metric (e.g. LPIPS) and the majority of viewers choose the same.
+    ``metric_by_model``: dict (image, model) -> metric value. Tied images are dropped."""
     agree = n = 0
     for (image, pair), g in m.groupby(["image", "pair"]):
         a, b = pair.split("|")

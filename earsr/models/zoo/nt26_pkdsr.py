@@ -1,4 +1,4 @@
-# Chép từ https://github.com/Amazingren/NTIRE2026_ESR (models/team16_PKDSR.py), giấy phép MIT. Không sửa kiến trúc; chỉ bỏ lệnh làm nóng GPU trong __init__.
+# Copied from https://github.com/Amazingren/NTIRE2026_ESR (models/team16_PKDSR.py), MIT licence. Architecture unchanged; only the GPU warm-up in __init__ was removed.
 import torch
 from torch import nn as nn
 import torch.nn.functional as F
@@ -161,7 +161,7 @@ class SPANFPrunedKD(nn.Module):
         self.conv_cat = conv_layer(int(feature_channels * 2 + in_channels * upscale ** 2), tail_channels, kernel_size=1, bias=True)
         self.conv_2 = Conv3XC(tail_channels, in_channels * upscale ** 2, gain1=2, s=1)
         self.depth_to_space = nn.PixelShuffle(upscale)
-        # (earsr_rt) bỏ vòng làm nóng GPU của bản gốc: nó ép mô hình lên cuda ngay trong __init__
+        # (earsr_rt) removed the GPU warm-up loop of the original: it forced the model onto cuda inside __init__
     def forward(self, x, return_features=False):
         out_feature = self.conv_near(x)
         out_b1 = self.block_1(x)

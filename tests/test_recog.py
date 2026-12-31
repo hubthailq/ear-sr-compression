@@ -1,4 +1,4 @@
-"""Đo nhận dạng: số đo, cách chia ảnh, và một lượt chạy đủ trên dữ liệu giả."""
+"""Identification: metrics, image splits, and one full run on synthetic data."""
 import json
 
 import cv2
@@ -14,10 +14,10 @@ from earsr.report.arms import arm_of
 
 def test_eer_and_rank_on_known_cases():
     rng = np.random.default_rng(0)
-    assert eer(np.full(100, 0.9), np.full(500, 0.1)) == 0.0                      # tách hẳn
+    assert eer(np.full(100, 0.9), np.full(500, 0.1)) == 0.0                      # fully separated
     same = rng.uniform(-1, 1, 20000)
-    assert abs(eer(same[:10000], same[10000:]) - 0.5) < 0.02                      # không phân biệt được
-    g, i = rng.normal(0.5, 0.1, 20000), rng.normal(0.3, 0.1, 20000)               # hai chuẩn cách nhau 2 sigma
+    assert abs(eer(same[:10000], same[10000:]) - 0.5) < 0.02                      # indistinguishable
+    g, i = rng.normal(0.5, 0.1, 20000), rng.normal(0.3, 0.1, 20000)               # two normals 2 sigma apart
     assert abs(eer(g, i) - 0.1587) < 0.01                                         # Phi(-1)
     uniq, temp = np.array(["a", "b", "c"]), np.eye(3)
     s = score_probes(np.array([[1.0, 0, 0], [0.2, 0.1, 0.9], [0.5, 0.6, 0.0]]), np.array(["a", "b", "b"]), uniq, temp)
@@ -37,17 +37,17 @@ def test_templates_and_bootstrap_by_subject():
     assert hg.sum(1).tolist() == [2, 2] and hi.sum(1).tolist() == [2, 2]
     b = boot_stat([hg, hi], eer_from_hist, n_boot=200)
     assert b["lo"] <= b["point"] <= b["hi"] and b["n_clusters"] == 2
-    # điểm đúng người: 0.9, 0.8, 0.7, 0.4; sai người: 0.1, 0.2, 0.3, 0.6. FAR = 0 cần ngưỡng trên 0.6: nhận ba trong bốn
+    # genuine scores: 0.9, 0.8, 0.7, 0.4; impostor: 0.1, 0.2, 0.3, 0.6. FAR = 0 needs a threshold above 0.6: three of four accepted
     assert tar_from_hist(hg.sum(0), hi.sum(0), 0.0) == 0.75
 
 
 def test_split_keeps_sizes_apart_and_drops_poor_subjects():
     rows = [{"path": f"s1/{i}.jpg", "subject": "s1", "short": 120} for i in range(6)]
     rows += [{"path": f"s1/p{i}.jpg", "subject": "s1", "short": 30} for i in range(3)]
-    rows += [{"path": "s1/mid.jpg", "subject": "s1", "short": 70}]                 # không lớn, không nhỏ: bỏ
-    rows += [{"path": f"s2/{i}.jpg", "subject": "s2", "short": 200} for i in range(2)]   # thiếu ảnh lớn
+    rows += [{"path": "s1/mid.jpg", "subject": "s1", "short": 70}]                 # neither large nor small: dropped
+    rows += [{"path": f"s2/{i}.jpg", "subject": "s2", "short": 200} for i in range(2)]   # too few large images
     rows += [{"path": "s2/p.jpg", "subject": "s2", "short": 40}]
-    rows += [{"path": f"s3/{i}.jpg", "subject": "s3", "short": 150} for i in range(4)]   # đủ ảnh lớn, không có ảnh nhỏ
+    rows += [{"path": f"s3/{i}.jpg", "subject": "s3", "short": 150} for i in range(4)]   # enough large images, no small image
     sp = split_gallery_probe(rows)
     assert sp["dropped"] == ["s2"] and sp["gallery_only"] == ["s3"]
     assert len(sp["gallery"]) == 5 and len(sp["ref"]) == 5 and len(sp["probe"]) == 3
@@ -63,7 +63,7 @@ def test_embedder_roundtrip_and_arm_names(tmp_path):
     e = m.embed(x)
     assert e.shape == (3, 32) and torch.allclose(e.norm(dim=1), torch.ones(3), atol=1e-5)
     y = torch.tensor([0, 1, 2])
-    assert torch.all(m(x, y)[torch.arange(3), y] < m(x)[torch.arange(3), y])       # biên chỉ trừ ở lớp đúng
+    assert torch.all(m(x, y)[torch.arange(3), y] < m(x)[torch.arange(3), y])       # the margin is subtracted from the true class only
     save_embedder(m, tmp_path / "c.pt", extra={"subjects": ["a"]})
     m2, ck = load_recognizer(str(tmp_path / "c.pt"))
     assert torch.allclose(m2.embed(x), e, atol=1e-6) and ck["extra"]["subjects"] == ["a"]
@@ -73,7 +73,7 @@ def test_embedder_roundtrip_and_arm_names(tmp_path):
 
 
 def _fake_set(root, roles_path, prefix="p"):
-    """6 người; mỗi người một màu và một hoa văn riêng, có ảnh lớn và ảnh nhỏ."""
+    """6 subjects, each with its own colour and pattern, with large and small images."""
     rng = np.random.default_rng(0)
     roles = {}
     for k in range(6):
@@ -101,7 +101,7 @@ def test_recognition_pipeline_end_to_end(tmp_path):
     root, roles = tmp_path / "data", tmp_path / "roles.json"
     _fake_set(root, roles)
     assert len(list_images(root, roles, ("test",))) == 36
-    with pytest.raises(SystemExit):                                               # nhóm chấm không được vào tập học
+    with pytest.raises(SystemExit):                                               # the scored group must not enter the training set
         train_recognizer.main(["--root", str(root), "--roles", str(roles), "--train-roles", "train", "test",
                                "--out", str(tmp_path / "bad")])
     info = train_recognizer.main(["--root", str(root), "--roles", str(roles), "--train-roles", "train", "--init", "none",
@@ -117,7 +117,7 @@ def test_recognition_pipeline_end_to_end(tmp_path):
     for name, n in (("ref_large", 12), ("direct", 12), ("bicubic", 12)):
         assert np.load(out / f"{name}.npy").shape == (n, 3)
     assert len(list((tmp_path / "sr" / "bicubic").glob("*.png"))) == 2
-    with pytest.raises(SystemExit):                                               # mạng nhận dạng đã thấy người được chấm
+    with pytest.raises(SystemExit):                                               # the recogniser has seen a scored subject
         recog_eval.main(["--role" if x == "--role" else ("train" if args[i - 1] == "--role" else x) for i, x in enumerate(args)])
     summarize_recog.main(["--in", str(out), "--out", str(tmp_path / "sum"), "--n-boot", "50"])
     import pandas as pd
@@ -126,17 +126,17 @@ def test_recognition_pipeline_end_to_end(tmp_path):
     assert set(s.arm) == {"ref_large", "direct", "bicubic"} and s.rank1.between(0, 100).all()
     p = pd.read_csv(tmp_path / "sum" / "paired.csv")
     assert set(p.minus) == {"bicubic", "direct"} and "ref_large" not in set(p.arm)
-    # mức nén của file ảnh dò được ghi lại (cv2 ghi JPEG ở mức 95) và kết quả được tách theo mức nén
+    # the JPEG level of the probe file is recorded (cv2 writes JPEG at 95) and results are split by level
     pr = pd.read_csv(out / "probes.csv")
     assert pr.jpeg_q.between(90, 100).all()
     assert len(list((tmp_path / "sr" / "bicubic").glob("*.png"))) == 2
-    assert len({f.name.split("__")[0] for f in (tmp_path / "sr" / "bicubic").glob("*.png")}) == 2   # ảnh lưu thuộc hai người
+    assert len({f.name.split("__")[0] for f in (tmp_path / "sr" / "bicubic").glob("*.png")}) == 2   # saved images belong to two subjects
     import summarize_recog as sr
 
     sr.QUALITY_GROUPS = (("high", 90, 100),)
     sr.main(["--in", str(out), "--out", str(tmp_path / "sum2"), "--n-boot", "50"])
-    assert not (tmp_path / "sum2" / "by_quality.csv").exists()          # 12 ảnh dò: dưới mức tối thiểu 20 của một nhóm
-    # bộ ảnh thứ hai, không có file vai (như AWEx): mọi người đều được chấm; người trùng với tập học của mạng thì bị chặn
+    assert not (tmp_path / "sum2" / "by_quality.csv").exists()          # 12 probes: below the minimum of 20 per group
+    # a second set without a role file (like AWEx): every subject is scored; a subject overlapping the training set of the network is rejected
     root2 = tmp_path / "data2"
     _fake_set(root2, tmp_path / "roles2.json", prefix="q")
     out2 = tmp_path / "res2"

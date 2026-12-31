@@ -1,11 +1,11 @@
-"""Ưu tiên GPU; GPU hết bộ nhớ thì chạy trên CPU, rồi thử lại GPU sau một quãng chờ.
+"""Prefer the GPU; when the GPU runs out of memory, run on the CPU and retry the GPU after a while.
 
-Dùng cho các bước suy luận (chấm mô hình, số đo cảm nhận) trên máy có GPU dùng
-chung: một lượt hết bộ nhớ không làm chết tiến trình, và khi GPU trống trở lại thì
-việc quay về GPU là tự động. Không dùng cho huấn luyện (chạy trên CPU chậm hơn
-hàng chục lần) và không dùng cho đo độ trễ (số đo trên hai thiết bị không so được).
+Used for inference steps (model scoring, perceptual metrics) on machines with a shared
+GPU: one out-of-memory error does not kill the process, and the return to the GPU is automatic
+once it is free again. Not used for training (dozens of times slower on the CPU) and not for latency
+measurement (numbers from two devices are not comparable).
 
-Chỉ lỗi hết bộ nhớ mới được đỡ; mọi lỗi khác vẫn nổi lên như cũ.
+Only out-of-memory errors are caught; all other errors are raised as usual.
 """
 from __future__ import annotations
 
@@ -20,18 +20,18 @@ _OOM_TYPES = tuple({t for t in (getattr(torch, "OutOfMemoryError", None),
 
 
 def is_oom(e: BaseException) -> bool:
-    """True nếu ``e`` là lỗi hết bộ nhớ của thiết bị (kể cả dạng RuntimeError của CUDA)."""
+    """True if ``e`` is an out-of-memory error of the device (including CUDA's RuntimeError form)."""
     return isinstance(e, _OOM_TYPES) or (isinstance(e, RuntimeError) and "out of memory" in str(e).lower())
 
 
 @contextlib.contextmanager
 def full_precision():
-    """Tắt TF32 trong khối lệnh: mọi phép chấm (suy luận, validation, số đo) chạy ở FP32 đầy đủ.
+    """Disable TF32 inside the block: all scoring (inference, validation, metrics) runs in full FP32.
 
-    Trên GPU đời Ampere trở lên, PyTorch mặc định cho tích chập chạy TF32 (10 bit định trị). Đo trên
-    RTX 3080 với ảnh AMI thật: đầu ra GPU lệch CPU 3,4e-4 khi bật TF32 và 1,6e-6 khi tắt. Tắt TF32 lúc
-    chấm thì số GPU khớp CPU, và ảnh nào phải chạy trên CPU (GPU hết bộ nhớ) không lệch với phần còn lại.
-    Các bước huấn luyện không nằm trong khối này nên vẫn dùng mặc định của PyTorch.
+    On Ampere and later GPUs, PyTorch runs convolutions in TF32 by default (10-bit mantissa). Measured on an
+    RTX 3080 with real AMI images: GPU output differs from the CPU by 3.4e-4 with TF32 on and 1.6e-6 with it off. With TF32 off
+    during scoring, GPU numbers match the CPU, and images that have to run on the CPU (GPU out of memory) do not differ from the rest.
+    Training steps are not inside this block, so they keep PyTorch's default.
     """
     old = (torch.backends.cudnn.allow_tf32, torch.backends.cuda.matmul.allow_tf32)
     torch.backends.cudnn.allow_tf32 = False
@@ -47,32 +47,32 @@ def free_gpu_cache() -> None:
         torch.cuda.empty_cache()
 
 
-def describe_device(device: str, on_oom: str = "hết bộ nhớ thì tạm chạy trên CPU rồi tự quay lại GPU") -> str:
-    """Một dòng cho biết lần chạy sẽ dùng thiết bị nào (in ở đầu script)."""
+def describe_device(device: str, on_oom: str = "if it runs out of memory, run on the CPU for a while and return to the GPU") -> str:
+    """One line telling which device a run will use (printed at the top of scripts)."""
     device = str(device)
     if not device.startswith("cuda"):
         if torch.cuda.is_available():
-            return f"thiết bị: {device} (máy có GPU nhưng không được chọn)"
-        return f"thiết bị: {device}. CẢNH BÁO: torch không thấy GPU nào, mọi thứ chạy trên CPU"
+            return f"device: {device} (the machine has a GPU but it was not selected)"
+        return f"device: {device}. WARNING: torch sees no GPU, everything runs on the CPU"
     try:
         idx = torch.device(device).index or 0
         free, total = torch.cuda.mem_get_info(idx)
-        return (f"thiết bị: {device} ({torch.cuda.get_device_name(idx)}, trống {free / 2 ** 30:.1f} / "
+        return (f"device: {device} ({torch.cuda.get_device_name(idx)}, free {free / 2 ** 30:.1f} / "
                 f"{total / 2 ** 30:.1f} GB); {on_oom}")
-    except Exception as e:  # không hỏi được GPU (ví dụ đã đầy tới mức không tạo được ngữ cảnh)
-        return f"thiết bị: {device} (chưa hỏi được trạng thái GPU: {type(e).__name__}); {on_oom}"
+    except Exception as e:  # the GPU could not be queried (e.g. so full that no context can be created)
+        return f"device: {device} (GPU state not available: {type(e).__name__}); {on_oom}"
 
 
 class GpuFirst:
-    """Giữ một đối tượng (mô hình, số đo) trên thiết bị chính và, khi cần, một bản trên CPU.
+    """Keep an object (model, metric) on the primary device and, when needed, a copy on the CPU.
 
-    ``factory(device)`` dựng đối tượng trên ``device``. ``run(call)`` gọi
-    ``call(obj, device)`` trên thiết bị chính; nếu hết bộ nhớ (lúc dựng hoặc lúc gọi)
-    thì gọi lại trên CPU và chờ ``retry_s`` giây mới thử thiết bị chính lần nữa. Quãng
-    chờ nhân đôi sau mỗi lần thử lại không thành, tối đa ``max_retry_s``; một lần chạy
-    được trên thiết bị chính đưa nó về ``retry_s``.
+    ``factory(device)`` builds the object on ``device``. ``run(call)`` calls
+    ``call(obj, device)`` on the primary device; if it runs out of memory (while building or calling),
+    it calls again on the CPU and waits ``retry_s`` seconds before trying the primary device again. The wait
+    doubles after each failed retry, up to ``max_retry_s``; one successful run on the primary device
+    resets it to ``retry_s``.
 
-    ``call`` phải trả về giá trị không còn nằm trên thiết bị (số, mảng numpy, tensor CPU).
+    ``call`` must return values that no longer live on the device (numbers, numpy arrays, CPU tensors).
     """
 
     def __init__(self, factory: Callable[[str], object], device: str = "cpu", retry_s: float = 15.0,
@@ -99,10 +99,10 @@ class GpuFirst:
 
     def _say(self, msg: str) -> None:
         if self.log is not None:
-            self.log(f"[thiết bị] {self.name + ': ' if self.name else ''}{msg}")
+            self.log(f"[device] {self.name + ': ' if self.name else ''}{msg}")
 
     def warm(self) -> "GpuFirst":
-        """Dựng đối tượng ngay (trên thiết bị chính, hoặc CPU nếu hết bộ nhớ) để lỗi nạp lộ ra sớm."""
+        """Build the object now (on the primary device, or the CPU if out of memory) so that loading errors show early."""
         self.run(lambda obj, device: None, _count=False)
         return self
 
@@ -115,10 +115,10 @@ class GpuFirst:
                 if not is_oom(e):
                     raise
                 failed = True
-            # Ra khỏi khối except rồi mới dọn: biến lỗi giữ khung gọi, tức giữ cả tensor trên GPU.
+            # Leave the except block before cleaning up: the error variable holds the call frames, and so the GPU tensors.
             if not failed:
                 if self._on_cpu:
-                    self._say(f"{self.primary} dùng lại được, quay về {self.primary}")
+                    self._say(f"{self.primary} is usable again, returning to {self.primary}")
                 self._on_cpu, self._wait = False, self.retry_s
                 self.last_device = self.primary
                 self.calls["primary"] += _count
@@ -126,7 +126,7 @@ class GpuFirst:
             free_gpu_cache()
             self.fallbacks += 1
             self._next_try = self.clock() + self._wait
-            self._say(f"{self.primary} hết bộ nhớ, chạy trên CPU; thử lại {self.primary} sau {self._wait:.0f} giây")
+            self._say(f"{self.primary} is out of memory, running on the CPU; retrying {self.primary} in {self._wait:.0f} seconds")
             self._wait = min(self._wait * 2, self.max_retry_s)
             self._on_cpu = True
         out = call(self._get("cpu"), "cpu")

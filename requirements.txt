@@ -1,4 +1,4 @@
-# lõi (giai đoạn 1 và 2)
+# core (stages 1 and 2)
 torch>=2.3
 torchvision>=0.15
 numpy
@@ -8,13 +8,13 @@ scipy
 pyyaml
 matplotlib
 Pillow
-# số đo cảm nhận (LPIPS, DISTS); thiếu thì các cột này để trống
+# perceptual metrics (LPIPS, DISTS); without them these columns stay empty
 lpips>=0.1.4
 pyiqa
-# bộ nhận dạng DINOv2 (scripts/run_recog_strong.sh)
+# DINOv2 recogniser (scripts/run_recog_strong.sh)
 timm>=0.9
-# xuất và kiểm tra ONNX
+# ONNX export and check
 onnx
 onnxruntime
-# kiểm thử
+# tests
 pytest
